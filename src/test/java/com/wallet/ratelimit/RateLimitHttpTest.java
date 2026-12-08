@@ -163,4 +163,32 @@ class RateLimitHttpTest extends AbstractRateLimitIntegrationTest {
             assertThat(r.getResponse().getHeader("X-RateLimit-Remaining")).isEqualTo(Integer.toString(expected));
         }
     }
+
+    // H10: characterization of the default (no trusted proxy): X-Forwarded-For is ignored, the auth bucket is keyed by
+    // the socket address. Behind a proxy this is why every client would share one login bucket (see the trusted-proxy test added in deploy step 2.2).
+    @Test
+    void h10_xForwardedForIsIgnoredByDefault() throws Exception {
+        String body = credentials("user-" + UUID.randomUUID() + "@example.test");
+        String socketIp = nextIp();
+        authPost("/auth/register", socketIp, body).andExpect(status().isCreated()); // token 1 of 3 for socketIp
+
+        for (int i = 0; i < 2; i++) { // tokens 2 and 3, each request claims a different client in the header
+            mvc.perform(MockMvcRequestBuilders.post("/auth/login")
+                            .with(r -> {
+                                r.setRemoteAddr(socketIp);
+                                return r;
+                            })
+                            .header("X-Forwarded-For", nextIp())
+                            .contentType(APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(MockMvcRequestBuilders.post("/auth/login")
+                        .with(r -> {
+                            r.setRemoteAddr(socketIp);
+                            return r;
+                        })
+                        .header("X-Forwarded-For", nextIp())
+                        .contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isTooManyRequests());
+    }
 }
