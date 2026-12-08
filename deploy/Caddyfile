@@ -1,0 +1,29 @@
+# Reverse proxy in front of the app (see docker-compose.prod.yml).
+# SITE_ADDRESS ":80" = plain HTTP (behind a tunnel); a hostname turns on automatic HTTPS.
+{
+	servers {
+		# Keep X-Forwarded-For only when the request comes from a private-range proxy (the tunnel container).
+		# Requests from public addresses get the header replaced with their real address, so clients cannot forge it.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	request_body {
+		max_size 1MB
+	}
+
+	# Allow-list: only these paths reach the app. Everything else (including /actuator/metrics and /error) is 404 here.
+	@api path /auth/* /accounts /accounts/* /transfers /transfers/* /transactions/*
+	@health path /actuator/health /actuator/health/*
+
+	handle @api {
+		reverse_proxy app:8080
+	}
+	handle @health {
+		reverse_proxy app:8080
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
