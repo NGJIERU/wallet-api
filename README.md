@@ -103,6 +103,24 @@ Run only the concurrency tests (tagged `concurrency`, see the next section):
 mvn test -Dgroups=concurrency
 ```
 
+## Production-style stack (not yet deployed)
+
+`docker-compose.prod.yml` runs the same app behind Caddy on one host. It differs from the dev `docker-compose.yml` as follows:
+
+- Only Caddy publishes ports, on `127.0.0.1` unless `PUBLIC_BIND` says otherwise. Postgres, Kafka, Redis and the app are reachable only on the Compose network. Kafka has no external listener.
+- Secrets come from `.env` (copy `.env.example`; git ignores `.env`). `DB_PASSWORD` and `JWT_SECRET` have no defaults, so Compose refuses to start without them.
+- Postgres and Kafka have volumes. A `backup` service writes a `pg_dump` every 24 hours (7 kept). Dumps live on the same host, so copy them off the machine; they protect against mistakes, not against losing the server.
+- Caddy allows only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*`; every other path, including `/actuator/metrics`, gets 404 from Caddy. Request bodies are capped at 1 MB.
+- The app trusts `X-Forwarded-For` (`server.forward-headers-strategy=native`), so the login limit follows the real client instead of the proxy. Tomcat takes the client from the right end of the chain and trusts the header only from private-range or loopback proxies, so the app must not be reachable except through Caddy.
+
+```bash
+cp .env.example .env     # then set DB_PASSWORD (openssl rand -hex 24) and JWT_SECRET (openssl rand -base64 48)
+docker compose -f docker-compose.prod.yml up -d --build
+curl http://127.0.0.1:8080/actuator/health
+```
+
+Evidence (one local run on Docker Desktop, 8 Dec 2026; not a benchmark, and not a real deployment): only Caddy had host ports; `/actuator/metrics` returned 404 through Caddy; a 1.5 MB body got 413; after 10 login-bucket tokens one forwarded client got 429 while another still got 200, a made-up leftmost `X-Forwarded-For` entry did not help, and Redis held one key per forwarded client address; a deposit and a transfer reconciled (ledger = outbox = notifications = processed events = 3, topic 3 records); a dump of that data restored into a scratch database with identical row counts; after `down` and `up` with volumes kept, the topic, the database and the audit counts were unchanged. Memory was about 930 MiB for the whole stack. The automated proof of the forwarded client address is `ForwardedClientIpTest` (real Tomcat). Not proven: a real tunnel or HTTPS, a public host, several users at once, or any throughput.
+
 ## Concurrency proof (WP 4)
 
 Production-style patterns, proven under real parallel load against a real PostgreSQL 16 (Testcontainers). The tests call the services directly (no HTTP), with up to 50 threads started together on a latch.
@@ -315,7 +333,7 @@ Tests: 204 with `mvn verify`, 0 failures, 7 Spring contexts (the limiter-on cont
 | Limitation | Impact | Why accepted | Fix before production |
 |---|---|---|---|
 | Fail-open | During a Redis outage nothing is throttled, including login (credential stuffing exposure) | The user chose availability of money endpoints over protection (same principle as the Kafka outage) | Fail-closed for `auth` only, or a local fallback limiter |
-| `X-Forwarded-For` is not trusted | Behind a proxy every client shares one IP. On Docker Desktop all local clients appear as one address and share one `auth` bucket, which throttles a naive load test | No proxy in this project | Trusted-proxy configuration |
+| `X-Forwarded-For` is not trusted by default | With the default configuration (dev Compose, tests) behind a proxy every client shares one IP, and on Docker Desktop all local clients share one `auth` bucket, which throttles a naive load test. The production-style stack turns trust on (`server.forward-headers-strategy=native`, see "Production-style stack"), so this applies only where that setting is off | Off by default so a directly exposed app cannot be told a fake client address | Keep it on only behind a proxy that overwrites or appends the header, and make the app unreachable except through that proxy |
 | Invalid or expired tokens get 401 before the limiter runs | A flood of bad tokens is not limited | The limiter needs an authenticated user id | Limit by IP before authentication |
 | Counts requests, not operations | Replays and invalid requests consume tokens | Protects the database from abuse | Count only completed operations |
 | A Redis restart resets all buckets | Every user briefly has a full bucket (observed) | Limiter state is disposable, no persistence | Persistence or replication if it matters |
@@ -352,7 +370,7 @@ If Redis errors or times out, the limiter allows the request (with a 100 ms comm
 
 #### 12. Why key money endpoints by user id but login by IP address?
 
-A money request has a signed-in user, so the limit follows the account holder whichever address they come from. Login has no user yet, so the only available identity is the client IP. Limiting everything by IP would be unfair to users behind a shared address. The IP rule has a known weakness: the app does not trust `X-Forwarded-For`, and under Docker Desktop every local client appears as one IP and shares one login bucket.
+A money request has a signed-in user, so the limit follows the account holder whichever address they come from. Login has no user yet, so the only available identity is the client IP. Limiting everything by IP would be unfair to users behind a shared address. The IP rule has a known weakness: by default the app does not trust `X-Forwarded-For`, and under Docker Desktop every local client appears as one IP and shares one login bucket. Behind the reverse proxy of the production-style stack the header is trusted (see "Production-style stack").
 
 #### 13. Why a request id and one completion line per request?
 
