@@ -105,6 +105,18 @@ services:
     depends_on:
       - app
 
+  # Optional Cloudflare quick tunnel for trials (no account, random https URL that changes on every restart):
+  #   docker compose -f docker-compose.prod.yml --profile tunnel up -d
+  #   docker compose -f docker-compose.prod.yml logs tunnel | grep trycloudflare
+  # It only dials out, so it publishes no port. It reaches Caddy over the compose network, so Caddy sees a private-range proxy.
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2026.12.0
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://caddy:80
+    depends_on:
+      - caddy
+
   backup:
     image: postgres:16-alpine
     restart: unless-stopped

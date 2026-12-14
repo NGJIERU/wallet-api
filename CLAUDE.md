@@ -43,6 +43,6 @@ mvn test -Dgroups=concurrency    # only the concurrency-tagged tests
 - `STATUS.md`: local working log (git ignores it): gates, evidence, findings, hours, problems and solutions. Parts are stale, so check dates.
 - `WP1_context.pdf`: PDF context document for work package 1 (could not be opened in this environment, contents not verified).
 - `WP2_context.pdf`: PDF context document for work package 2 (could not be opened in this environment, contents not verified).
-- `docker-compose.prod.yml`: production-style stack (project `wallet-prod`): Postgres and Kafka with volumes, Redis, the app behind Caddy, and a nightly backup job; only Caddy publishes ports (localhost by default); required secrets come from `.env`. Mounts `deploy/Caddyfile` and `deploy/backup.sh`.
+- `docker-compose.prod.yml`: production-style stack (project `wallet-prod`): Postgres and Kafka with volumes, Redis, the app behind Caddy, a nightly backup job, and an optional Cloudflare quick tunnel (`--profile tunnel`); only Caddy publishes ports (localhost by default); required secrets come from `.env`. Mounts `deploy/Caddyfile` and `deploy/backup.sh`.
 - `docker-compose.yml`: dev stack with Postgres (host port 5433), Kafka (9094), Redis (internal only) and the app (host port 8081); dev-only secrets.
 - `pom.xml`: Maven build, version 0.1.0, Spring Boot 4.1.2 parent, dependencies and the Java 21 enforcer rule.
