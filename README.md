@@ -103,7 +103,7 @@ Run only the concurrency tests (tagged `concurrency`, see the next section):
 mvn test -Dgroups=concurrency
 ```
 
-## Production-style stack (not yet deployed)
+## Production-style stack (trialled through a tunnel, not deployed)
 
 `docker-compose.prod.yml` runs the same app behind Caddy on one host. It differs from the dev `docker-compose.yml` as follows:
 
@@ -119,7 +119,25 @@ docker compose -f docker-compose.prod.yml up -d --build
 curl http://127.0.0.1:8080/actuator/health
 ```
 
-Evidence (one local run on Docker Desktop, 8 Dec 2026; not a benchmark, and not a real deployment): only Caddy had host ports; `/actuator/metrics` returned 404 through Caddy; a 1.5 MB body got 413; after 10 login-bucket tokens one forwarded client got 429 while another still got 200, a made-up leftmost `X-Forwarded-For` entry did not help, and Redis held one key per forwarded client address; a deposit and a transfer reconciled (ledger = outbox = notifications = processed events = 3, topic 3 records); a dump of that data restored into a scratch database with identical row counts; after `down` and `up` with volumes kept, the topic, the database and the audit counts were unchanged. Memory was about 930 MiB for the whole stack. The automated proof of the forwarded client address is `ForwardedClientIpTest` (real Tomcat). Not proven: a real tunnel or HTTPS, a public host, several users at once, or any throughput.
+Evidence (one local run on Docker Desktop, 8 Dec 2026; not a benchmark, and not a real deployment): only Caddy had host ports; `/actuator/metrics` returned 404 through Caddy; a 1.5 MB body got 413; after 10 login-bucket tokens one forwarded client got 429 while another still got 200, a made-up leftmost `X-Forwarded-For` entry did not help, and Redis held one key per forwarded client address; a deposit and a transfer reconciled (ledger = outbox = notifications = processed events = 3, topic 3 records); a dump of that data restored into a scratch database with identical row counts; after `down` and `up` with volumes kept, the topic, the database and the audit counts were unchanged. Memory was about 930 MiB for the whole stack. The automated proof of the forwarded client address is `ForwardedClientIpTest` (real Tomcat). Not proven by that run: a public host, several users at once, or any throughput.
+
+### Trial through a Cloudflare quick tunnel
+
+For a trial without a domain, the `tunnel` profile adds `cloudflared`, which dials out to Cloudflare and publishes no port. Cloudflare gives a random `https://<words>.trycloudflare.com` URL that changes whenever the tunnel container is recreated.
+
+```bash
+docker compose -f docker-compose.prod.yml --profile tunnel up -d
+docker compose -f docker-compose.prod.yml logs tunnel | grep trycloudflare
+docker compose -f docker-compose.prod.yml --profile tunnel stop tunnel     # closes the public URL
+```
+
+Evidence (one run from a home network, 14 to 15 Dec 2026, the stack on Docker Desktop; not a benchmark, and not a real deployment): through the public URL `/actuator/health` returned 200 and `/actuator/metrics` and `/` returned 404; the limiter keys were the real client addresses (home IPv4, home IPv6, and a phone on mobile data with a different address prefix), not a Docker or Cloudflare address; ten wrong logins from one address returned 401 and the next four returned 429. Two throwaway users then ran a deposit, a replay of it with the same key (same transaction id), the same key with a different body (422), a transfer, a withdrawal, an overdraw (422), a read of another user's account (404) and a request with no token (401); balances matched by hand (3800 and 900), `docs/chain-audit.sql` showed 0 broken accounts, 0 unpublished rows, 0 duplicates and ledger = outbox = notifications = processed events = 4, and the app log had 0 ERROR lines.
+
+What the trial also showed:
+
+- **One person can hold several limiter buckets.** The limiter keys on the address Cloudflare reports, so a client with both IPv4 and IPv6, or a phone that rotates IPv6 addresses, gets a bucket per address. Accepted: the login limit slows guessing but is not a hard per-person cap.
+- **A quick tunnel is for trials only.** It has no uptime promise and no stable URL. During the run the first tunnel was deleted by Cloudflare while Docker Desktop was paused (`Tunnel not found`), and a recreated container got a new URL. The first connection also timed out once before it reconnected.
+- **The tunnel gives HTTPS only up to Cloudflare.** From Cloudflare to Caddy the traffic is plain HTTP inside the Compose network, which is why `SITE_ADDRESS` stays `:80` here. A public server with its own hostname lets Caddy get a certificate instead.
 
 ## Concurrency proof (WP 4)
 
