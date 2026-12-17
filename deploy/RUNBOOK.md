@@ -1,0 +1,192 @@
+# Deploy runbook: one Hetzner server, everything in Docker
+
+Target: `wallet-api.jieru.dev` on one Ubuntu 24.04 server (Hetzner CX23, 2 vCPU, 4 GB RAM, Helsinki), running `docker-compose.prod.yml` with Caddy getting its own HTTPS certificate. Synthetic data only.
+
+Server address and domain are written here because they are public DNS facts. Never put passwords, keys or `.env` contents in this file or in the repo.
+
+Commands marked **[server]** run on the server (`ssh deploy@89.167.101.109`, after step 2). Commands marked **[mac]** run on your own machine. Steps were written before the first deploy; mark anything that behaved differently in the "Deploy log" at the bottom.
+
+## 0. Before you start
+- The server clones the repo from GitHub, so everything the stack needs must be pushed to `main` first (the production compose file, Caddyfile, backup script). Push only after the owner says so.
+- DNS: `dig +short wallet-api.jieru.dev` must print `89.167.101.109`, and `dig +short AAAA wallet-api.jieru.dev` must print nothing. The Cloudflare DNS record must be **DNS only** (grey cloud), or Caddy cannot get a certificate.
+- Hetzner firewall: inbound TCP 22, 80, 443 only, attached to the server.
+
+## 1. First login and updates  [mac, then server]
+```bash
+ssh root@89.167.101.109            # first time: check the fingerprint, then type yes
+```
+```bash
+apt-get update && apt-get -y upgrade
+apt-get -y install unattended-upgrades       # installs security updates by itself from now on
+[ -f /var/run/reboot-required ] && echo "restart needed" || echo "no restart needed"
+reboot                              # only if the upgrade says a restart is required; reconnect after a minute
+```
+Docker edits the firewall rules itself and can bypass a host `ufw`, so the Hetzner Cloud Firewall (outside the server) is the real gate. Do not rely on `ufw`.
+
+## 2. A non-root user, then lock SSH down  [server, as root]
+Create the user and give it your public key and sudo:
+```bash
+adduser --disabled-password --gecos "" deploy
+usermod -aG sudo deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+cp /root/.ssh/authorized_keys /home/deploy/.ssh/authorized_keys
+chown deploy:deploy /home/deploy/.ssh/authorized_keys && chmod 600 /home/deploy/.ssh/authorized_keys
+echo 'deploy ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-deploy && chmod 440 /etc/sudoers.d/90-deploy
+```
+**Open a second terminal and prove the new login works before you change anything else** (otherwise you can lock yourself out):
+```bash
+ssh deploy@89.167.101.109 'sudo whoami'      # [mac] must print: root
+```
+Only then, back in the root session, turn off root and password logins:
+```bash
+cat > /etc/ssh/sshd_config.d/10-hardening.conf <<'EOF'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+EOF
+sshd -t && systemctl reload ssh
+sshd -T | grep -E '^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication) '
+```
+The last command must show `no` three times. Keep the existing session open, and from your second terminal check that `ssh deploy@...` still works and `ssh root@...` is now refused. From here on use `deploy` only.
+
+## 3. Swap space  [server]
+The image build and Kafka are tight on 4 GB. A 2 GB swap file is a safety net, not a plan to run out of memory.
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+free -m
+```
+
+## 4. Install Docker  [server]
+From Docker's own apt repository (not a piped script):
+```bash
+sudo apt-get update && sudo apt-get install -y ca-certificates curl git
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker deploy        # then log out and back in so the group applies
+docker version && docker compose version
+systemctl is-enabled docker           # must print: enabled (the stack comes back after a reboot)
+```
+Membership of the `docker` group is root-equivalent on this server. That is accepted for a single-owner demo box.
+
+## 5. Get the code  [server]
+```bash
+git clone https://github.com/NGJIERU/wallet-api.git ~/wallet-api
+cd ~/wallet-api && git log --oneline -1       # must show the commit you expect
+echo 'export COMPOSE_FILE=docker-compose.prod.yml' >> ~/.bashrc && source ~/.bashrc
+```
+`COMPOSE_FILE` makes every later `docker compose ...` use the production file.
+
+## 6. Create `.env` with fresh secrets  [server]
+These values exist only on the server. Do not paste the file or its values anywhere.
+```bash
+cd ~/wallet-api && umask 077
+cat > .env <<EOF
+DB_PASSWORD=$(openssl rand -hex 24)
+JWT_SECRET=$(openssl rand -base64 48)
+SITE_ADDRESS=wallet-api.jieru.dev
+PUBLIC_BIND=0.0.0.0
+HTTP_PORT=80
+HTTPS_PORT=443
+BACKUP_INTERVAL_SECONDS=86400
+BACKUP_KEEP=7
+EOF
+ls -l .env                            # must be -rw------- (600)
+grep -c . .env                        # 8 lines; do not print the file
+```
+`PUBLIC_BIND=0.0.0.0` is IPv4 only on purpose (see `.env.example`). Do not create a DNS `AAAA` record.
+
+## 7. Start the stack  [server]
+```bash
+cd ~/wallet-api
+docker compose up -d --build          # the first build takes a few minutes
+docker compose ps
+docker compose logs -f caddy          # watch for the certificate; Ctrl-C when you see it obtained
+```
+Caddy asks Let's Encrypt for a certificate over port 80 and keeps it in the `caddy-data` volume. **Never run `docker compose down -v`**: it deletes that volume and the database, and repeated certificate requests hit Let's Encrypt's rate limits.
+
+## 8. Check it from outside  [mac]
+```bash
+BASE=https://wallet-api.jieru.dev
+curl -sI $BASE/actuator/health | head -1                  # HTTP/2 200
+curl -sI http://wallet-api.jieru.dev/actuator/health | head -3   # a redirect (308) to https
+curl -s -o /dev/null -w '%{http_code}\n' $BASE/actuator/metrics  # 404
+curl -s -o /dev/null -w '%{http_code}\n' $BASE/                  # 404
+echo | openssl s_client -connect wallet-api.jieru.dev:443 -servername wallet-api.jieru.dev 2>/dev/null | openssl x509 -noout -issuer -subject -enddate
+for p in 5432 6379 9092 8080; do nc -z -w 3 89.167.101.109 $p && echo "port $p OPEN (bad)" || echo "port $p closed"; done
+```
+
+### The check that matters most: the real client address
+With `PUBLIC_BIND=0.0.0.0` Caddy sees public clients directly, and the app must key the login limiter on your real address and ignore a forged `X-Forwarded-For`.
+```bash
+# [mac] one login attempt with a forged header, then find your public address
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -H 'X-Forwarded-For: 1.2.3.4' \
+  -d '{"email":"nobody@example.com","password":"wrongwrong"}' $BASE/auth/login        # 401
+curl -4 -s https://ifconfig.me; echo
+```
+```bash
+# [server] the limiter key must be your public address, not 1.2.3.4 and not a 172.x Docker address
+docker compose exec -T redis redis-cli --scan
+```
+If the key shows `1.2.3.4` or a private address, **stop**: bring the stack down with `docker compose stop caddy` and fix it before anything else.
+
+## 9. Smoke test, then audit  [mac, server]
+Use the examples in `docs/API.md` against `$BASE` (register two users, deposit, replay the same key, transfer, withdraw, overdraw). Then:
+```bash
+# [server] wait for the outbox to drain, then run the audit
+docker compose exec -T postgres psql -U wallet -d wallet -f - < docs/chain-audit.sql
+docker compose logs app | grep -c ' ERROR '          # 0
+docker stats --no-stream; free -m                    # memory headroom
+```
+Expected audit result: 0 broken accounts, 0 unpublished, 0 duplicate event ids, and ledger = outbox = notifications = processed events.
+
+## 10. Reboot test  [server, then mac]
+```bash
+sudo reboot            # reconnect after a minute or two
+```
+```bash
+curl -sI $BASE/actuator/health | head -1             # [mac] 200 again, with no manual start
+```
+The audit counts must be unchanged, and the certificate must not have been requested again.
+
+## 11. Copy backups off the server  [mac]
+The `backup` service dumps to a Docker volume on the same machine, so a lost server would take the dumps with it. Pull them to your Mac:
+```bash
+mkdir -p ~/wallet-backups
+ssh deploy@89.167.101.109 'cd ~/wallet-api && rm -rf ~/dump-out && docker compose cp backup:/backups ~/dump-out'
+scp -r deploy@89.167.101.109:~/dump-out ~/wallet-backups/$(date +%F)
+```
+Do this after the first deploy and before big changes. Hetzner's paid server backups or snapshots are the alternative if you want it automatic.
+
+## 12. Update to a new version  [server]
+```bash
+cd ~/wallet-api
+git pull --ff-only
+docker compose up -d --build         # rebuilds the app; the others stay up; expect a short gap while the app restarts
+docker compose ps && curl -sI http://127.0.0.1/actuator/health | head -1
+```
+To roll back, `git checkout <previous-commit>` and run `docker compose up -d --build` again. Database migrations (Flyway) only move forward, so a rollback after a new migration needs the backup restored; see "Restore" below.
+
+## 13. Everyday commands  [server]
+```bash
+docker compose ps                                        # who is up
+docker compose logs --since 10m app | tail -50           # recent app log
+docker compose logs caddy | tail -30                     # certificate and proxy log
+docker compose restart app                               # restart one service
+docker compose stop caddy                                # close the public door at once (rest keeps running)
+docker compose start caddy                               # open it again
+```
+Restore (dev or disaster): copy a dump into the postgres container, create a scratch database and `pg_restore -d <scratch> <dump>`, check row counts, then decide; this was done and checked on the local stack on 8 Dec 2026. Restoring over the live database is a deliberate manual step, not a script.
+
+## Known limits of this setup
+- One server, one copy of the data. The dumps are the only second copy, and only once you copy them off (step 11).
+- Plain-HTTP traffic between Caddy and the app stays inside the Docker network; only Caddy is published.
+- Open registration is behind the rate limiter, a 1 MB body cap and the Caddy path allow-list. It is a public demo: no real money, no real personal data.
+- No monitoring or alerting. Check `docker compose ps` and the health URL by hand.
+
+## Deploy log
+Fill this in during the first deploy: date, anything that differed from the steps above, and the results of steps 8 to 11.

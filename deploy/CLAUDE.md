@@ -3,4 +3,5 @@
 Files mounted into the production-style stack (`docker-compose.prod.yml` at the project root).
 
 - `backup.sh`: loop run by the `backup` service: `pg_dump -Fc` to `/backups` (temp name then rename), keeps the newest `BACKUP_KEEP` dumps, logs a failure and retries at the next interval, stops at once on `docker stop`; `BACKUP_ONCE=1` runs a single backup. Dumps stay on the same host, so copy them off the machine.
+- `RUNBOOK.md`: step-by-step first deploy to the Hetzner server (SSH hardening, Docker, `.env`, start, outside checks including the real-client-address test, reboot test, copying backups off the host, updates) with a deploy log to fill in.
 - `Caddyfile`: Caddy reverse proxy config: site address from `SITE_ADDRESS` (default `:80`), forwarded headers trusted only from private-range proxies, 1 MB request body cap, and an allow-list so only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` reach the app; every other path (including `/actuator/metrics`) gets 404.
