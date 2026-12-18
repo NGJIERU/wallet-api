@@ -4,7 +4,9 @@ Target: `wallet-api.jieru.dev` on one Ubuntu 24.04 server (Hetzner CX23, 2 vCPU,
 
 Server address and domain are written here because they are public DNS facts. Never put passwords, keys or `.env` contents in this file or in the repo.
 
-Commands marked **[server]** run on the server (`ssh deploy@89.167.101.109`, after step 2). Commands marked **[mac]** run on your own machine. Steps were written before the first deploy; mark anything that behaved differently in the "Deploy log" at the bottom.
+Commands marked **[server]** run on the server (`ssh deploy@89.167.101.109`, after step 2). Commands marked **[mac]** run on your own machine. Steps 1 to 12 were run on 18 Dec 2026; the "Deploy log" at the bottom records what differed.
+
+If SSH or `curl` stalls from your network, retry. To avoid a new handshake for every command, reuse one connection: `ssh -o ControlMaster=auto -o ControlPath=/tmp/wallet-ssh-%r -o ControlPersist=30m deploy@89.167.101.109 '<command>'` (later calls with the same `ControlPath` reuse it; close it with `ssh -O exit -o ControlPath=/tmp/wallet-ssh-%r deploy@89.167.101.109`).
 
 ## 0. Before you start
 - The server clones the repo from GitHub, so everything the stack needs must be pushed to `main` first (the production compose file, Caddyfile, backup script). Push only after the owner says so.
@@ -117,7 +119,7 @@ curl -sI http://wallet-api.jieru.dev/actuator/health | head -3   # a redirect (3
 curl -s -o /dev/null -w '%{http_code}\n' $BASE/actuator/metrics  # 404
 curl -s -o /dev/null -w '%{http_code}\n' $BASE/                  # 404
 echo | openssl s_client -connect wallet-api.jieru.dev:443 -servername wallet-api.jieru.dev 2>/dev/null | openssl x509 -noout -issuer -subject -enddate
-for p in 5432 6379 9092 8080; do nc -z -w 3 89.167.101.109 $p && echo "port $p OPEN (bad)" || echo "port $p closed"; done
+for p in 5432 6379 9092 8080; do nc -z -G 4 89.167.101.109 $p && echo "port $p OPEN (bad)" || echo "port $p closed"; done
 ```
 
 ### The check that matters most: the real client address
@@ -189,4 +191,29 @@ Restore (dev or disaster): copy a dump into the postgres container, create a scr
 - No monitoring or alerting. Check `docker compose ps` and the health URL by hand.
 
 ## Deploy log
-Fill this in during the first deploy: date, anything that differed from the steps above, and the results of steps 8 to 11.
+### 18 Dec 2026: first deploy (commit `726b68c`), then the 401 fix (commit `84f4ec4`)
+
+Done from an SSH session driven by an assistant, with the owner's key loaded in the SSH agent. Server: Hetzner CX23 (2 vCPU, 4 GB, 40 GB), Helsinki, Ubuntu 24.04.5. One run, not a benchmark.
+
+| Step | Result |
+|---|---|
+| 1 | Updates applied, `unattended-upgrades` enabled, no restart needed |
+| 2 | `deploy` user created and its login and `sudo` proven before anything was locked; `sshd -T` then showed `permitrootlogin no`, `passwordauthentication no`, `kbdinteractiveauthentication no` |
+| 3 | 2 GB swap, in `/etc/fstab`; back after the reboot, 0 bytes used |
+| 4 | Docker Engine 29.10.2, Compose v5.8.1, service enabled |
+| 5 to 7 | Cloned at `726b68c`; `.env` mode 600 (never printed); six services up; Let's Encrypt certificate obtained within seconds of the first start (expires 18 Mar 2027); health returned 200 on the third 5-second poll after the stack started |
+| 8 | Health 200 over HTTP/2; HTTP redirects with 308; `/actuator/metrics` and `/` give 404; no token gives 401; ports 5432, 6379, 9092, 8080 and 2019 closed from outside |
+| 9 | A forged `X-Forwarded-For: 1.2.3.4` was ignored: the limiter key was the real client address. Smoke test over public HTTPS: balances 3800 and 900, replay returned the same transaction id, a different body gave 422, an overdraw gave 422, another user's account gave 404. Audit: 0 broken accounts, 0 unpublished, 0 duplicates, ledger = outbox = notifications = processed events = 4; 0 ERROR lines |
+| 10 | After `systemctl reboot` all six services came back by themselves and health was 200 again within about a minute, with no manual start; the audit counts were unchanged and no second certificate was requested |
+| 11 | Backups copied to `~/wallet-backups/<date>` on the Mac. That dump was the one written at the first start, before the smoke test (empty database, 811 bytes), so it proves the copy path only; the next scheduled dump is 24 hours after start |
+| 12 | `git pull --ff-only` to `84f4ec4` and `up -d --build` recreated only the app; health was 200 within a minute (6th poll, 4 seconds apart, each with a 10-second timeout); audit counts unchanged, 0 ERROR lines; `/accounts` without a token now returns the problem-JSON 401 |
+
+Memory with the stack up and idle: about 1.4 GB used of 3.8 GB, swap unused.
+
+What differed from the steps, or was worth knowing:
+- **Network from the owner's home to Helsinki was lossy.** About 8 of 20 plain-HTTP requests timed out, SSH stalled several times, and Hetzner's own Helsinki test host behaved the same, while a CDN-served site connected in under 40 ms. The server answered locally in 1 to 3 ms, and a phone on mobile data loaded the pages fast. The problem was that one route, not the server. Use retries (`curl --retry 6 --retry-all-errors`) for checks from that network; retrying a money call is safe because of the `Idempotency-Key`.
+- **A command was lost to a dropped SSH connection** (the first swap attempt never ran). Check the result of each step; do not assume it ran.
+- **The server's SSH port was probed within minutes of going live:** the auth log already showed failed root password logins from unrelated addresses. This is why step 2 matters.
+- **Caddy logged a few `connection refused` lines to the app** while the app was still starting. They stop once the app is up and are not an error.
+- **macOS `nc` uses `-G` for the connect timeout**, not `-w`; step 8 was corrected.
+- **Not done:** no off-server automatic backup and no monitoring; the backup copy is a manual step.
