@@ -1,16 +1,46 @@
 # Wallet Ledger API
 
-> **Release status:** portfolio project. Synthetic data only. Not audited, not deployed, not for real funds.
-> Uses production-style patterns; it is not production-deployed.
->
-> **WP 5 status:** outbox, relay, consumer and dead-letter topic designed and implemented; M4 gate: GO (9 Nov 2026). 160 tests, 0 failures with `mvn verify`; 6 Spring contexts; CI run #37 green, 1m56s (code commit `42e1e65`); CI run #38 green, 2m11s (docs commit `bc6499c`, tagged `m4-gate`). No throughput figures were measured.
->
-> **WP 6 status:** Redis rate limiter (Lua token bucket, fail-open) designed and implemented; steps 6.0 to 6.4 done, gate: GO (R1 to R5 on 15 Nov 2026, R6 closed by the design-decision answers; tag `wp6-gate`). 204 tests, 0 failures with `mvn verify`; 7 Spring contexts; CI run #43 green, 2m28s (run #42, a docs-only commit, failed on a test-isolation defect in an existing test; fixed in `8a901c7`). No throughput figures were measured.
->
-> **WP 7 status:** observability implemented (request id and completion line, JSON logs in Compose, six `wallet.*` meters, authenticated `/actuator/metrics`); steps 7.0 to 7.3 done, gate decision pending the final CI run. 231 tests, 0 failures with `mvn verify`; 7 Spring contexts; CI run #49 green, 2m9s (code commit `3638f4b`). Docker proof on the real stack, not a benchmark; no throughput figures were measured.
+A REST API for wallet accounts. A user registers, opens one account per currency, and makes deposits, withdrawals and transfers that are safe to retry. Every money movement is a double-entry ledger write inside one PostgreSQL transaction. An outbox table feeds Kafka, a consumer turns each event into exactly one notification, and a Redis token bucket rate-limits requests. Java 21, Spring Boot 4.1.2, PostgreSQL 16, Kafka, Redis, Docker.
 
-Work in progress. The full README (architecture diagram, design decisions, benchmarks,
-Limitations, Hardening before production) is written in WP 9.
+> **Status:** portfolio project. Synthetic data only. Not audited, not for real funds. A demo runs on one small server at <https://wallet-api.jieru.dev> (see "Try it live"). It uses production-style patterns, but it is not production-hardened: read the limitation tables below before trusting any claim.
+>
+> **Last verified:** the full test suite is green in CI (run #55, 2m49s, commit `84f4ec4`, 18 Dec 2026). The same day the live server was checked end to end (see `deploy/RUNBOOK.md`, "Deploy log"). No throughput figures have been measured yet.
+
+## Try it live
+
+The demo is at **<https://wallet-api.jieru.dev>**. It is a single Hetzner Cloud server (2 vCPU, 4 GB) running the whole stack in Docker, with Caddy in front and its own HTTPS certificate.
+
+```bash
+BASE=https://wallet-api.jieru.dev
+curl -X POST $BASE/auth/register -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"password123"}'
+
+TOKEN=$(curl -s -X POST $BASE/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"password123"}' | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+
+curl -X POST $BASE/accounts -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"currency":"SGD"}'
+curl -X POST $BASE/accounts/<your account id>/deposits -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: try-1" -H "Content-Type: application/json" -d '{"amount":2500}'
+```
+
+- **Use made-up data.** Pick an invented email and a password you use nowhere else. The data is synthetic and may be reset without notice.
+- **Rate limits apply.** Login: a burst of 10 per client address, then 10 per minute. Money endpoints: a burst of 20 per user, then 5 per second. Over the limit you get `429` with a `Retry-After` header.
+- **Only the API paths are reachable.** Opening the root URL in a browser gives `Not found` on purpose. `GET /actuator/health` shows the health status, and `/actuator/metrics` is blocked at the proxy.
+- **Full reference:** [`docs/API.md`](docs/API.md) lists every endpoint with request and response examples, the error table and the idempotency rules.
+
+## How it is put together
+
+```mermaid
+flowchart LR
+    CLIENT["Client"] -->|HTTPS| CADDY["Caddy: certificate, path allow-list, 1 MB body cap"]
+    CADDY --> APP["Spring Boot app"]
+    APP --> PG[("PostgreSQL 16: accounts, ledger, outbox, idempotency keys")]
+    APP -->|"token bucket (Lua)"| REDIS[("Redis")]
+    APP -->|"outbox relay"| KAFKA[("Kafka")]
+    KAFKA -->|"idempotent consumer"| APP
+```
+
+Only Caddy publishes ports. Postgres, Kafka, Redis and the app are reachable only on the Compose network. The outbox chain and the rate limiter have their own diagrams and write-ups further down. To deploy the same stack yourself, follow [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md); `docs/chain-audit.sql` holds the read-only queries that check the ledger, outbox and notifications agree.
 
 ## Requirements
 
@@ -103,7 +133,7 @@ Run only the concurrency tests (tagged `concurrency`, see the next section):
 mvn test -Dgroups=concurrency
 ```
 
-## Production-style stack (trialled through a tunnel, not deployed)
+## Production-style stack (the live demo runs this)
 
 `docker-compose.prod.yml` runs the same app behind Caddy on one host. It differs from the dev `docker-compose.yml` as follows:
 
@@ -138,6 +168,14 @@ What the trial also showed:
 - **One person can hold several limiter buckets.** The limiter keys on the address Cloudflare reports, so a client with both IPv4 and IPv6, or a phone that rotates IPv6 addresses, gets a bucket per address. Accepted: the login limit slows guessing but is not a hard per-person cap.
 - **A quick tunnel is for trials only.** It has no uptime promise and no stable URL. During the run the first tunnel was deleted by Cloudflare while Docker Desktop was paused (`Tunnel not found`), and a recreated container got a new URL. The first connection also timed out once before it reconnected.
 - **The tunnel gives HTTPS only up to Cloudflare.** From Cloudflare to Caddy the traffic is plain HTTP inside the Compose network, which is why `SITE_ADDRESS` stays `:80` here. A public server with its own hostname lets Caddy get a certificate instead.
+
+### Live server (Hetzner Cloud)
+
+The same stack runs on one Hetzner Cloud server (2 vCPU, 4 GB RAM, 40 GB disk, Helsinki, Ubuntu 24.04) with `SITE_ADDRESS` set to the demo hostname, so Caddy gets and renews its own Let's Encrypt certificate. A Hetzner Cloud Firewall allows inbound TCP 22, 80 and 443 only; SSH accepts keys only and not root. Every step, with its result, is in [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
+
+Evidence (one run on 18 Dec 2026; not a benchmark): health returned 200 over HTTP/2 and HTTP redirected to HTTPS; `/actuator/metrics` and `/` returned 404; the database, Kafka, Redis and app ports were closed from outside; a forged `X-Forwarded-For` header was ignored and the limiter key was the real client address; the money flow over public HTTPS matched the local runs (balances 3800 and 900, replay returned the same transaction id, a different body and an overdraw returned 422, another user's account returned 404); `docs/chain-audit.sql` showed 0 broken accounts, 0 unpublished rows, 0 duplicates and ledger = outbox = notifications = processed events = 4; after a reboot every service came back by itself with the same counts and no second certificate request; the app log had 0 ERROR lines; memory was about 1.4 GB used of 3.8 GB. A dump was copied from the server to a laptop by hand.
+
+Not proven: any throughput or concurrent-user figure, a restore of a dump onto a fresh server, automatic off-server backups, monitoring or alerting, and behaviour under a deliberate attack. Opening the demo to the public also means strangers can register: the protection is the rate limiter, the 1 MB body cap and the Caddy path allow-list.
 
 ## Concurrency proof (WP 4)
 
@@ -206,13 +244,14 @@ They are a reproducible baseline for this project, not production capacity figur
 | WP 5 step 5.3 Outbox relay | Done. A background relay publishes outbox rows to Kafka in id order and marks a row only after the broker acknowledges it (at-least-once). Survives a broker outage and a deleted topic without restarting the app. 133 tests, 0 failures with `mvn verify`; the `concurrency` tag has 19 tests, 3 of 3 green. CI run: #32 green, 1m39s |
 | WP 5 step 5.4 Idempotent consumer | Done. A Kafka consumer writes one notification per event (Flyway V2 `notifications`), deduplicating on `processed_events` in the same database transaction, with the offset committed after the DB commit. Poison and exhausted-retry records go to a dead-letter topic (`wallet.transaction-completed.v1-dlt`). A broker outage at start-up does not stop the app. 155 tests, 0 failures with `mvn verify`; the `concurrency` tag has 20 tests, 3 of 3 green. CI run: #33 green, 1m49s |
 | WP 5 step 5.5 Failure proof | Done. Tests for the consumer lifecycle (stubbed registry) and for the whole chain against a hung broker (money endpoints unaffected, everything drains after the unpause with no restart). The `concurrency` tag passed 10 of 10 runs with zero ordering violations and `mvn verify` 3 of 3. A Docker chaos run (SIGKILL and SIGTERM mid-drain, broker paused, broker stopped, topic deleted, forced duplicates) ended with ledger entries = outbox events = notifications and no duplicate notification. 159 tests, 0 failures with `mvn verify`. CI run: #35 green, 2m2s |
-| WP 5 step 5.6 M4 gate | GO on G1 to G5. `NotificationConsumerLifecycle.stop()` no longer throws when the registry fails (test L4, failing first on the old code). Fresh-clone `mvn verify` green and Compose smoke green. 160 tests, 0 failures. CI run: #37 green, 1m56s |
+| WP 5 step 5.6 M4 gate | GO on G1 to G5. `NotificationConsumerLifecycle.stop()` no longer throws when the registry fails (test L4, failing first on the old code). Fresh-clone `mvn verify` green and Compose smoke green. 160 tests, 0 failures. CI run: #37 green, 1m56s; run #38 green, 2m11s on the docs commit `bc6499c`, tagged `m4-gate` |
 | WP 6 step 6.1 Token bucket | Dead code branch removed from the idempotency claim (the lock-timeout 409 path stays). Redis starter added with the Redis health indicator and repository scanning off. Lua token bucket and fail-open `RateLimiter`; atomicity proven against a real Redis (the allowed count equals min(capacity, callers) in every tested combination (1/32, 10/50, 100/64, 100/200), 5 of 5 runs each: exactly the capacity when callers outnumber tokens, and all callers when they do not). 172 tests, 6 contexts. CI run: #39 green, 2m16s |
 | WP 6 step 6.2 Wiring | Validated `app.ratelimit.*` properties, flag-gated limiter, filter after bearer authentication, 429 `ProblemDetail` with `Retry-After`, Redis in Compose, a seventh Spring context with its own Redis. 190 tests. CI run: #40 green, 2m18s |
 | WP 6 step 6.3 Failure behaviour | One WARN per outage window and one INFO on recovery, explicit reconnect back-off, 429 content type aligned with the advice. Paused, stopped and restarted Redis: money endpoints keep returning 201, health stays UP, limiting resumes without restarting the app. 204 tests, 7 contexts. CI run: #41 green, 2m22s |
-| WP 6 step 6.4 Docker proof | No repository change. Burst, Redis paused and stopped under load, app start-up with Redis absent and a Redis restart on the Compose stack; ledger reconciled and ledger = outbox = notifications after every scenario. Not a benchmark |
+| WP 6 step 6.4 Docker proof | No repository change. Burst, Redis paused and stopped under load, app start-up with Redis absent and a Redis restart on the Compose stack; ledger reconciled and ledger = outbox = notifications after every scenario. Not a benchmark. Gate: GO (R1 to R5 on 15 Nov 2026, R6 closed by the design-decision answers), tag `wp6-gate` |
 | WP 6 CI incident (test isolation) | CI run #42 failed in `NotificationFullChainTest` (an extra notification, ledger entry 5, for account 6). Cause: `NotificationListenerTest` hard-coded account id 6 and ledger entry id 5 and wrote that row into the shared test database, so it appeared in another test's results whenever that test's wallet received account id 6, which depends on test class execution order. Not an application defect. Fixed in `8a901c7` (random ids from a range sequences never reach; no assertion changed); reproduced locally with `-Dsurefire.runOrder=reversealphabetical` before the fix and passing after. CI run #43 green, 2m28s. Why #41 passed: surefire's default filesystem class order differed per commit. In #42 and its re-run NotificationListenerTest ran at position 2, before NotificationFullChainTest at position 5. In #41 and #43 it ran after (27 vs 25, 43 vs 41). The order is stable per commit, so the re-run failed identically. Why the order changes between commits is inferred, not verified. |
-| WP 7 Observability | Request id and one completion line per request, JSON logs in Compose, six `wallet.*` meters (outbox gauges, relay, consumer and limiter counters) and an authenticated `/actuator/metrics`. A leak found by a test (Hibernate logged a duplicate email) was fixed by switching that logger off. 231 tests, 7 contexts. CI run: #49 green, 2m9s |
+| WP 7 Observability | Request id and one completion line per request, JSON logs in Compose, six `wallet.*` meters (outbox gauges, relay, consumer and limiter counters) and an authenticated `/actuator/metrics`. A leak found by a test (Hibernate logged a duplicate email) was fixed by switching that logger off. 231 tests, 7 contexts. CI run: #49 green, 2m9s; tag `m5-gate` on the docs commit `8196338` |
+| Deployment (live demo) | The production-style stack runs on one Hetzner Cloud server behind Caddy with its own HTTPS certificate. A Cloudflare quick tunnel was tried first (14 to 15 Dec 2026), the real server was set up on 18 Dec 2026 and its checks are logged in `deploy/RUNBOOK.md`. The same day a missing or invalid token started returning a problem-JSON 401 body instead of an empty response (CI run #55 green, 2m49s). Hand-written API reference in `docs/API.md`. No load test yet |
 
 ## Outbox, relay and consumer (WP 5)
 
