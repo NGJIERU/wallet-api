@@ -554,3 +554,31 @@ Evidence (single local runs, not benchmarks): the meters agreed with the databas
 ### Hardening before production (observability)
 
 A separate management port or network for metrics; a sanitising log filter that keeps the SQLSTATE and constraint name and drops the `Detail:` text; trusted-proxy handling for the client IP and for request ids.
+
+## Deployment decisions (live demo)
+
+How the production-style stack was put on a public server, and why. The evidence is in "Production-style stack" and in [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
+
+#### 19. Why Caddy in front of the app?
+
+Caddy gives three things in a Caddyfile of about thirty lines (`deploy/Caddyfile`): a Let's Encrypt certificate that it gets and renews by itself when `SITE_ADDRESS` is a hostname, a path allow-list so only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` reach the app, and a 1 MB request body cap. The app could serve HTTPS itself, but it would then have no allow-list and no cheap way to keep `/actuator/metrics` off the public internet. I did not compare other proxies. The costs are one more moving part and a list that must be kept in step with the routes: a new endpoint answers 404 until it is added to the Caddyfile. Checked on the live server: allowed paths answered, `/actuator/metrics` and `/` returned 404, HTTP redirected to HTTPS. The 1 MB cap was checked on the local stack (413), not again on the live server.
+
+#### 20. Why trust `X-Forwarded-For` through Tomcat (`native`) and not through Spring's own setting?
+
+Behind a proxy every request seems to come from the proxy, so the login limiter would put all users in one bucket. Spring's `framework` strategy rewrites the URL and scheme but does not change `getRemoteAddr()`, which is what the limiter reads, so it did not help. Tomcat's `native` strategy does change it, trusts the header only from private-range or loopback proxies, and reads the chain from the right, so an invented leftmost entry is ignored. MockMvc tests bypass Tomcat, so the proof is a test over real HTTP (`ForwardedClientIpTest`), and it failed first without the setting. The cost is a rule that has to stay true: the app must be reachable only through Caddy, or a client could choose its own address. Caddy overwrites the header for public clients, but its private ranges are narrower than Tomcat's, which I noted and did not test further. On the live server a forged `X-Forwarded-For: 1.2.3.4` was ignored and the limiter key was the real client address.
+
+#### 21. Why does Caddy publish on IPv4 only, with no `AAAA` record?
+
+This was reasoned, not demonstrated. If a connection came in over IPv6, Docker's proxy could present it to Caddy from a private gateway address. Caddy trusts private addresses, so it would then keep a forged `X-Forwarded-For` header, and the limiter would believe it. Publishing on IPv4 only (`PUBLIC_BIND=0.0.0.0`) and creating no `AAAA` record avoids that path. The cost is that an IPv6-only client cannot connect. The limiter keys seen through the tunnel did include IPv6 client addresses, but that was Cloudflare's path, not this one.
+
+#### 22. Why one server with everything in Docker?
+
+One owner, a demo, and the cheapest thing to explain, rebuild and pay for: Postgres, Kafka, Redis, the app, Caddy and the backup job on one 4 GB Hetzner server. With the stack idle about 1.4 GB was in use and the swap was untouched. The cost is the whole list in "Known limitations and hardening before production": no failover, no replica, a reboot is an outage, and the backups are on the same machine. Managed Postgres and Kafka would be more robust and cost far more than the project is worth.
+
+#### 23. Why is the image built on the server?
+
+It needs no registry, no credentials for one and no extra step: `git pull` and `docker compose up -d --build` use the same Dockerfile as the dev stack. The costs are a slower deploy (the build ran on two vCPUs; I did not time it), a build that needs memory (a 2 GB swap file was added as a safety margin; the build's peak use was not measured), and an app restart of under a minute for each deploy.
+
+#### 24. Why was a Cloudflare quick tunnel only a trial?
+
+It proved the whole proxy chain from a laptop without a domain or a server: real client addresses, the allow-list and a full money flow over public HTTPS. It cannot be the demo link: the URL changes whenever the tunnel container is recreated, it carries no uptime promise, and during the trial Cloudflare deleted the first tunnel while Docker Desktop was paused. A named domain on a real server fixes all three, so the quick tunnel stays in the repo as an optional `tunnel` profile for trials.
