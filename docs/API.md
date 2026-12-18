@@ -36,7 +36,7 @@ curl $BASE/accounts -H "Authorization: Bearer $TOKEN"
 
 - The token is a signed JWT (HS256) that lives **900 seconds (15 minutes)**. There is no refresh token and no logout: when it expires, log in again. Tokens are not revocable before they expire.
 - There are no roles. Every user can use every endpoint, but only on their own accounts.
-- A missing, malformed or expired token gets `401` with an **empty body** and a `WWW-Authenticate: Bearer ...` header (this is the one error that is not JSON).
+- A missing, malformed or expired token gets `401` with a `WWW-Authenticate: Bearer ...` header and the same problem body in every case: `{"detail":"Authentication is required","instance":"/accounts","status":401,"title":"Unauthorized"}`. The body never says why the token was rejected (the header's `error_description` may).
 
 ### POST /auth/register
 Body: `{"email": "...", "password": "..."}`. Email: valid address, at most 254 characters, stored trimmed and lower-case. Password: 8 to 72 characters.
@@ -136,7 +136,7 @@ Errors: `404 Transaction not found` (unknown, or none of its entries is yours), 
 
 ## Errors
 
-Every error except the empty `401` for a bad token uses the RFC 9457 problem format, `Content-Type: application/problem+json`:
+Every error uses the RFC 9457 problem format, `Content-Type: application/problem+json` (the proxy's own `404 Not found` and `413` are the exceptions):
 
 ```json
 {"detail": "Account not found", "instance": "/accounts/999999/transactions", "status": 404, "title": "Not Found"}
@@ -145,7 +145,7 @@ Every error except the empty `401` for a bad token uses the RFC 9457 problem for
 | Status | When |
 |---|---|
 | 400 | invalid body or parameter (`Invalid request content.`, `Failed to read request` for broken JSON), bad `Idempotency-Key`, invalid transfer, bad `limit` or `cursor` |
-| 401 | wrong credentials at login (JSON), or a missing or invalid token (empty body) |
+| 401 | wrong credentials at login (`Invalid credentials`), or a missing, malformed or expired token (`Authentication is required`) |
 | 404 | account or transaction not found or not yours; path not on the allow-list (plain text `Not found` from the proxy) |
 | 409 | email or account already exists; `A request with this Idempotency-Key is still being processed`; `The account is busy, retry the request`; `The accounts are busy, retry the request` |
 | 413 | body over 1 MB (from the proxy) |

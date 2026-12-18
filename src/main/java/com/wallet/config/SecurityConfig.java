@@ -43,7 +43,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/**", "/actuator/health/**", "/error").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()));
+                .oauth2ResourceServer(oauth -> oauth
+                        .jwt(Customizer.withDefaults())
+                        .authenticationEntryPoint(new ProblemJsonAuthenticationEntryPoint()));
         // Deliberately NOT a bean (see UserIdMdcFilter). Added first, so the limiter's 429 line also has the user id.
         http.addFilterAfter(new UserIdMdcFilter(), BearerTokenAuthenticationFilter.class);
         RateLimiter limiter = rateLimiter.getIfAvailable();
