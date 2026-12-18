@@ -2,7 +2,7 @@
 
 A REST API for wallet accounts. A user registers, opens one account per currency, and makes deposits, withdrawals and transfers that are safe to retry. Every money movement is a double-entry ledger write inside one PostgreSQL transaction. An outbox table feeds Kafka, a consumer turns each event into exactly one notification, and a Redis token bucket rate-limits requests. Java 21, Spring Boot 4.1.2, PostgreSQL 16, Kafka, Redis, Docker.
 
-> **Status:** portfolio project. Synthetic data only. Not audited, not for real funds. A demo runs on one small server at <https://wallet-api.jieru.dev> (see "Try it live"). It uses production-style patterns, but it is not production-hardened: read the limitation tables below before trusting any claim.
+> **Status:** portfolio project. Synthetic data only. Not audited, not for real funds. A demo runs on one small server at <https://wallet-api.jieru.dev> (see "Try it live"). It uses production-style patterns, but it is not production-hardened: read [Known limitations and hardening before production](#known-limitations-and-hardening-before-production) before trusting any claim.
 >
 > **Last verified:** the full test suite is green in CI (run #55, 2m49s, commit `84f4ec4`, 18 Dec 2026). The same day the live server was checked end to end (see `deploy/RUNBOOK.md`, "Deploy log"). No throughput figures have been measured yet.
 
@@ -216,8 +216,7 @@ Needs JDK 21 and Docker. Measured locally (Apple M2 Pro, JDK 21.0.12.1): on the 
 
 ## Benchmark environment
 
-Benchmark numbers are published in WP 8. They are only meaningful with the environment beside them,
-so the fields below are filled in at benchmark time, not guessed.
+No throughput numbers have been measured yet. A short load run against the production-style stack is planned and its result will be added here, labelled as one run. Numbers are only meaningful with the environment beside them, so the fields below are filled in at benchmark time, not guessed. The hardware and Docker rows describe the development laptop; the live server is a Hetzner Cloud server (2 vCPU, 4 GB).
 
 | Item | Value |
 |---|---|
@@ -253,6 +252,53 @@ They are a reproducible baseline for this project, not production capacity figur
 | WP 7 Observability | Request id and one completion line per request, JSON logs in Compose, six `wallet.*` meters (outbox gauges, relay, consumer and limiter counters) and an authenticated `/actuator/metrics`. A leak found by a test (Hibernate logged a duplicate email) was fixed by switching that logger off. 231 tests, 7 contexts. CI run: #49 green, 2m9s; tag `m5-gate` on the docs commit `8196338` |
 | Deployment (live demo) | The production-style stack runs on one Hetzner Cloud server behind Caddy with its own HTTPS certificate. A Cloudflare quick tunnel was tried first (14 to 15 Dec 2026), the real server was set up on 18 Dec 2026 and its checks are logged in `deploy/RUNBOOK.md`. The same day a missing or invalid token started returning a problem-JSON 401 body instead of an empty response (CI run #55 green, 2m49s). Hand-written API reference in `docs/API.md`. No load test yet |
 
+## Known limitations and hardening before production
+
+Read this before trusting any claim above. It collects the weaknesses of the whole system in one place: what is weak, what it costs, why it was accepted, and the fix. The detailed tables stay next to the feature they belong to: [concurrency](#concurrency-proof-wp-4), [outbox](#outbox-relay-and-consumer-wp-5), [rate limiter](#rate-limiting-wp-6) and [observability](#observability-wp-7).
+
+### Security
+
+| Limitation | Impact | Why accepted | Fix before production |
+|---|---|---|---|
+| Access tokens are HS256 with one shared secret, last 15 minutes, with no refresh token, no logout and no revocation | A stolen token works until it expires; changing the secret logs every user out | The simplest scheme that needs no key server | Asymmetric keys with rotation, refresh tokens, a revocation list |
+| No roles, no email verification, no password reset, no lockout beyond the rate limit | Every user has the same rights (only on their own accounts); anyone can register any address; a forgotten password is lost | Out of scope for a ledger demo | Roles, verified email, a reset flow, lockout and alerting |
+| Open registration on a public URL | Strangers can create users and accounts | The demo is meant to be tried; the login limiter, the 1 MB body cap and the Caddy path allow-list limit abuse | Invite codes or a captcha, per-user quotas, a clean-up job |
+| A transfer to another user's account is allowed, and a missing destination gets its own 404 | Anyone can learn whether an account id exists | A deliberate choice (comment in `TransferTransaction`): a bad destination is easy to debug | Answer "not found" for missing and for someone else's account alike |
+| The `WWW-Authenticate` header says why a token was rejected (for example `Jwt expired at ...`) | A client learns the reason; the response body stays generic | Standard OAuth2 behaviour (RFC 6750) | A bare `Bearer` challenge |
+| The limiter identifies login callers by the client address the proxy reports | A client with several addresses (IPv4 and IPv6, or a phone rotating IPv6 addresses) gets several buckets (observed); people behind one NAT share one | Before login an address is the only identity there is | Per-account back-off or lockout, a captcha |
+| The limiter fails open | During a Redis outage nothing is throttled, login included | Availability of the money endpoints was chosen over protection | Fail closed for `auth` only, or a local fallback limiter |
+| `X-Forwarded-For` is trusted only because Caddy is the only way in | If the app port were ever published, a client could choose its own address | Only Caddy publishes ports; a forged header was ignored on the live server | Keep that rule, and add a check that fails when the app port is published |
+| Secrets live in `.env` on the server (mode 600); the `deploy` user is in the `docker` group, which is root-equivalent | Whoever gets that account gets everything | One owner, one demo server | A secret manager, rootless Docker |
+| Traffic between Caddy and the app is plain HTTP on the Docker network | Not encrypted inside the host | Same host, and the app is not published | TLS between the hops if they are ever on different hosts |
+
+### Data and recovery
+
+| Limitation | Impact | Why accepted | Fix before production |
+|---|---|---|---|
+| Backups live on the same server; copying them off is a manual step (`deploy/RUNBOOK.md`, step 11) | Losing the server loses the data and the dumps | Synthetic data; paid server backups left off | An automatic off-site copy, with a tested restore |
+| A restore was proven into a scratch database on the local stack (8 Dec 2026), never onto a fresh server | The time to rebuild after a disaster is unknown | Time box | Rehearse a full rebuild from a dump |
+| One Postgres, no replica, no point-in-time recovery | Up to 24 hours of changes can be lost (the nightly dump interval) | Single-server demo | Managed Postgres or a replica with WAL archiving |
+| Kafka has one broker and replication factor 1; the production-style stack keeps a data volume, the dev stack does not | Losing the broker's disk loses the events on the topic; the ledger in Postgres is not affected | Disposable single node | 3 brokers, replication factor 3, `min.insync.replicas` 2 |
+| Nothing purges old rows (`outbox_events`, `processed_events`, `notifications`, `idempotency_keys`; no clean-up job exists in the code) | The tables grow without bound | Synthetic data, small volume | A retention job or partitioning |
+
+### Operations
+
+| Limitation | Impact | Why accepted | Fix before production |
+|---|---|---|---|
+| No monitoring or alerting; the meters exist but nothing scrapes them | An outage is noticed only when someone looks | Time box | Prometheus and Grafana or a hosted check, with alerts on health, 5xx, outbox lag and degraded limiter decisions |
+| One server and no failover; deploys are manual (`git pull`, then a rebuild with about a minute of downtime) | A reboot or a deploy is a short outage | Single owner | A second node or blue-green deploys, a CI-driven deploy |
+| Server hardening is basic: key-only SSH, a cloud firewall (22, 80, 443), automatic security updates | The SSH port was probed by strangers within minutes of going live | Enough for a demo with synthetic data | Restrict SSH to known addresses or a VPN, intrusion detection |
+| Any signed-in user can read `/actuator/metrics` inside the app (the proxy blocks it from the public) | Operational numbers are visible to every user | See the observability table | A separate management port or network |
+
+### Scale and measurement
+
+| Limitation | Impact | Why accepted | Fix before production |
+|---|---|---|---|
+| One outbox relay instance and one consumer thread | Throughput is bounded; more relays would double-publish | Correctness was the goal | Leader election or partitioned claims, more partitions and consumers |
+| No throughput or concurrent-user figure has been measured | Capacity is unknown | A short load run on the live stack is planned and will be added to the benchmark section | A proper load test and tuned limits |
+
+Short hardening list: asymmetric tokens with refresh and revocation; roles and verified email; an automatic off-site backup with a rehearsed restore; a replica or managed database; three Kafka brokers; retention jobs; monitoring with alerts; a second node; a measured load test.
+
 ## Outbox, relay and consumer (WP 5)
 
 Production-style pattern: every ledger entry writes one row to `outbox_events` in the same database transaction as the money movement. A deposit or withdrawal writes 1 event, a transfer writes 2 (debit for the source account, credit for the destination). A background relay publishes these rows to Kafka in id order, and a consumer turns each event into exactly one notification (see the status table above and the limitations below).
@@ -285,7 +331,7 @@ Limitations:
 | One relay instance | Several relays would double-publish and could reorder an account's events | Single-node portfolio project | Leader election or partitioned claims (for example `FOR UPDATE SKIP LOCKED` per partition) |
 | One consumer thread, one consumer group | Throughput is bounded by one thread; no REST endpoint to read notifications | Correctness was the goal, not scale | More partitions and consumers; a read endpoint |
 | Head-of-line blocking | A row that can never be published blocks every row behind it | Keeps per-account order; no quarantine built | Quarantine or dead-letter for unpublishable rows, with alerting |
-| Kafka: one broker, replication factor 1, no data volume in Compose | A broker loss loses data | Disposable local broker | 3 brokers, replication factor 3, `min.insync.replicas` 2 |
+| Kafka: one broker, replication factor 1; the dev Compose file has no data volume (the production-style stack does) | A broker loss loses data | Disposable local broker | 3 brokers, replication factor 3, `min.insync.replicas` 2 |
 | At-least-once with dedupe, not exactly-once | Duplicates reach the topic (seen in S3 and forced in S7); the consumer absorbs them | Idempotent consumer gives the same visible effect | Keep the dedupe; version the events |
 | A notification for a user that does not exist (foreign-key failure) is retried 4 times, then dead-lettered | Delay, then a dead-letter record | Rare in this model | Classify the failure as non-retryable |
 | Dead-letter records carry a full stack trace in a header; no replay tool | Large records; dead-lettered events need manual handling | Spring default; no replay need yet | Trim headers; replay tooling |
