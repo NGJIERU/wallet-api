@@ -4,7 +4,7 @@ A REST API for wallet accounts. A user registers, opens one account per currency
 
 > **Status:** portfolio project. Synthetic data only. Not audited, not for real funds. A demo runs on one small server at <https://wallet-api.jieru.dev> (see "Try it live"). It uses production-style patterns, but it is not production-hardened: read [Known limitations and hardening before production](#known-limitations-and-hardening-before-production) before trusting any claim.
 >
-> **Last verified:** the full test suite is green in CI (run #55, 2m49s, commit `84f4ec4`, 18 Dec 2026). The same day the live server was checked end to end (see `deploy/RUNBOOK.md`, "Deploy log"). No throughput figures have been measured yet.
+> **Last verified:** 19 Dec 2026, commit `681c0c6`: a fresh clone from GitHub ran `mvn verify` with 237 tests, 0 failures, 0 errors, 0 skipped (summed from the Surefire reports), and CI run #58 is green (2m17s). A secrets scan of the working tree and all 100 commits (gitleaks and pattern searches) found nothing. The live server runs commit `84f4ec4`; later commits changed docs and the load script only. It was checked end to end on 18 Dec 2026 (see `deploy/RUNBOOK.md`, "Deploy log").
 
 ## Try it live
 
