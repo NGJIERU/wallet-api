@@ -216,13 +216,32 @@ Needs JDK 21 and Docker. Measured locally (Apple M2 Pro, JDK 21.0.12.1): on the 
 
 ## Benchmark environment
 
-No throughput numbers have been measured yet. A short load run against the production-style stack is planned and its result will be added here, labelled as one run. Numbers are only meaningful with the environment beside them, so the fields below are filled in at benchmark time, not guessed. The hardware and Docker rows describe the development laptop; the live server is a Hetzner Cloud server (2 vCPU, 4 GB).
+### One load run on the live server (19 Dec 2026)
+
+This is **one run, run on the server itself, and not a benchmark.** It shows the app holds up under a small sustained load with the rate limiter switched on; it does not show capacity.
+
+| Item | Value |
+|---|---|
+| Where | the Hetzner CX23 live server (2 vCPU, 4 GB), k6 in a throwaway container on the same host, so k6 and the whole stack shared the 2 vCPUs |
+| Target | the app container directly (`http://app:8080`), so Caddy and TLS are not included |
+| Limits | as deployed (money bucket 20 burst then 5 per second per user), nothing raised |
+| Load | 12 throwaway users, 12 virtual users: 30 s ramp up, 4 min steady, 30 s ramp down. Each iteration: one deposit, one transfer to a random user's account, one account read, 0.5 s pause. Every money call had a fresh `Idempotency-Key` |
+| Requests | 16,633 in total (setup included); 5,674 iterations; about 44 requests per second averaged over the whole run, setup included |
+| Latency | average 24 ms, median 17 ms, p95 66 ms, maximum 1.56 s |
+| Errors | 0 responses other than 2xx or 429 (k6 listed 13 of 16,633 requests as failed, 0.07%; not checked one by one, most likely the `429` answers that setup waits out) |
+| After the run | `docs/chain-audit.sql`: 0 broken accounts, 0 unpublished outbox rows, 0 duplicate event ids; ledger = outbox = notifications = processed events = 16,150 |
+
+Read it with these limits in mind. Throughput here is set mostly by the test shape (12 users, each kept under the per-user money limit), so the run does not show where the CPU runs out. It is a single run, with no repeat and no warm-up comparison, and the numbers were not tuned or picked from several runs. About 5 minutes of load does not say anything about hours.
+
+One thing seen and **not explained**: the app log has one warning during setup, "Rate limiter degraded, requests are allowed without limiting (fail-open)" with `RedisConnectionFailureException`, and no further failures. Redis was healthy before and after. One request went through unlimited; nothing was lost. The script is `deploy/load/mini-load.js`. The 12 test users (`k6-<timestamp>-N@example.com`) and their rows stay in the database because there is no delete endpoint.
+
+### Development laptop (for the local test timings)
 
 | Item | Value |
 |---|---|
 | Hardware | Apple M2 Pro, 12 cores (8 performance, 4 efficiency), 32 GB RAM |
 | OS | macOS 15.3.2 |
-| JDK (vendor and exact version) | _fill from `java -version` at benchmark time_ |
+| JDK (vendor and exact version) | not recorded |
 | Docker engine | 28.4.0 (Docker Desktop) |
 | Docker Desktop VM memory | 16 GB (raised on 4 Nov 2026 from the 7.8 GB default) |
 
@@ -295,7 +314,7 @@ Read this before trusting any claim above. It collects the weaknesses of the who
 | Limitation | Impact | Why accepted | Fix before production |
 |---|---|---|---|
 | One outbox relay instance and one consumer thread | Throughput is bounded; more relays would double-publish | Correctness was the goal | Leader election or partitioned claims, more partitions and consumers |
-| No throughput or concurrent-user figure has been measured | Capacity is unknown | A short load run on the live stack is planned and will be added to the benchmark section | A proper load test and tuned limits |
+| Only one small load run exists, no capacity figure | Capacity is unknown | One short run exists (12 users, 5 minutes, see the benchmark section); capacity limits were not searched for | A proper load test and tuned limits |
 
 Short hardening list: asymmetric tokens with refresh and revocation; roles and verified email; an automatic off-site backup with a rehearsed restore; a replica or managed database; three Kafka brokers; retention jobs; monitoring with alerts; a second node; a measured load test.
 

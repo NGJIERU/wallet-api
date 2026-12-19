@@ -33,7 +33,7 @@ mvn test -Dgroups=concurrency    # only the concurrency-tagged tests
 - `src/main/java/com/wallet` has one package per feature (account, auth, common, config, idempotency, metrics, notification, outbox, ratelimit, transaction, user, web).
 - `src/main/resources` holds `application.yml`, Flyway migrations and the Lua script.
 - `src/test/java/com/wallet` mirrors the main packages, plus `concurrency`, `kafka`, `resilience` and `spike`.
-- `docs` holds the hand-written API reference (`API.md`) and read-only SQL audit queries; `.github` holds CI and Dependabot config; `deploy` holds files mounted by `docker-compose.prod.yml`.
+- `docs` holds the hand-written API reference (`API.md`) and read-only SQL audit queries; `.github` holds CI and Dependabot config; `deploy` holds files mounted by `docker-compose.prod.yml`, the runbook and `load/` (k6 script).
 
 ## Files in this folder
 - `.gitignore`: git ignore rules (target/, .idea/, *.iml, .vscode/, .DS_Store, .env, *.log).
