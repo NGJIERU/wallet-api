@@ -25,7 +25,7 @@ curl -X POST $BASE/accounts/<your account id>/deposits -H "Authorization: Bearer
 
 - **Use made-up data.** Pick an invented email and a password you use nowhere else. The data is synthetic and may be reset without notice.
 - **Rate limits apply.** Login: a burst of 10 per client address, then 10 per minute. Money endpoints: a burst of 20 per user, then 5 per second. Over the limit you get `429` with a `Retry-After` header.
-- **Only the API paths are reachable.** Opening the root URL in a browser gives `Not found` on purpose. `GET /actuator/health` shows the health status, and `/actuator/metrics` is blocked at the proxy.
+- **The root URL is a click-through playground.** Open `https://wallet-api.jieru.dev/` in a browser to register a demo user, deposit, repeat a request with the same `Idempotency-Key`, fire 10 identical requests at once, trigger the rate limit and see every raw answer (source: `deploy/playground/`). Besides that page, only the API paths are reachable: `GET /actuator/health` shows the health status, and `/actuator/metrics` and every other path are blocked at the proxy with `404`.
 - **Full reference:** [`docs/API.md`](docs/API.md) lists every endpoint with request and response examples, the error table and the idempotency rules.
 
 ## How it is put together
@@ -580,7 +580,7 @@ How the production-style stack was put on a public server, and why. The evidence
 
 #### 19. Why Caddy in front of the app?
 
-Caddy gives three things in a Caddyfile of about thirty lines (`deploy/Caddyfile`): a Let's Encrypt certificate that it gets and renews by itself when `SITE_ADDRESS` is a hostname, a path allow-list so only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` reach the app, and a 1 MB request body cap. The app could serve HTTPS itself, but it would then have no allow-list and no cheap way to keep `/actuator/metrics` off the public internet. I did not compare other proxies. The costs are one more moving part and a list that must be kept in step with the routes: a new endpoint answers 404 until it is added to the Caddyfile. Checked on the live server: allowed paths answered, `/actuator/metrics` and `/` returned 404, HTTP redirected to HTTPS. The 1 MB cap was checked on the local stack (413), not again on the live server.
+Caddy gives three things in a Caddyfile of about thirty lines (`deploy/Caddyfile`): a Let's Encrypt certificate that it gets and renews by itself when `SITE_ADDRESS` is a hostname, a path allow-list so only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` reach the app (plus three static playground files at `/`, `/app.js` and `/style.css`), and a 1 MB request body cap. The app could serve HTTPS itself, but it would then have no allow-list and no cheap way to keep `/actuator/metrics` off the public internet. I did not compare other proxies. The costs are one more moving part and a list that must be kept in step with the routes: a new endpoint answers 404 until it is added to the Caddyfile. Checked on the live server: allowed paths answered, `/actuator/metrics` and `/` returned 404, HTTP redirected to HTTPS. The 1 MB cap was checked on the local stack (413), not again on the live server.
 
 #### 20. Why trust `X-Forwarded-For` through Tomcat (`native`) and not through Spring's own setting?
 

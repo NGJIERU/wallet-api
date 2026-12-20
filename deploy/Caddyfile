@@ -13,7 +13,7 @@
 		max_size 1MB
 	}
 
-	# Allow-list: only these paths reach the app. Everything else (including /actuator/metrics and /error) is 404 here.
+	# Allow-list: only these paths reach the app (plus the playground files below). Everything else (including /actuator/metrics and /error) is 404 here.
 	@api path /auth/* /accounts /accounts/* /transfers /transfers/* /transactions/*
 	@health path /actuator/health /actuator/health/*
 
@@ -22,6 +22,21 @@
 	}
 	handle @health {
 		reverse_proxy app:8080
+	}
+
+	# The playground page (static files from deploy/playground, mounted read-only). Only these three paths.
+	# Strict headers: scripts and styles only from this site, no framing, no forms, no inline script.
+	@ui path / /app.js /style.css
+	handle @ui {
+		header {
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			X-Frame-Options DENY
+		}
+		root * /srv/playground
+		rewrite / /index.html
+		file_server
 	}
 	handle {
 		respond "Not found" 404

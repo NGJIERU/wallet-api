@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wallet API playground</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Wallet API playground</h1>
+  <p class="note">Synthetic data only. Do not enter real details. Every click sends a real request to this API and shows the raw answer on the right.</p>
+  <p id="who">Not signed in</p>
+</header>
+<main>
+  <section id="controls">
+    <h2>1. Account</h2>
+    <button id="btn-register">Register a new demo user and sign in</button>
+    <button id="btn-open">Open an SGD account</button>
+    <label>Account to use <select id="account"></select></label>
+    <button id="btn-refresh">Refresh accounts</button>
+
+    <h2>2. Money</h2>
+    <label>Amount (minor units, 2500 = 25.00) <input id="amount" type="number" min="1" value="2500"></label>
+    <label>Idempotency-Key (empty = a new one each time) <input id="key" type="text" maxlength="64" autocomplete="off"></label>
+    <div class="row">
+      <button id="btn-deposit">Deposit</button>
+      <button id="btn-withdraw">Withdraw</button>
+    </div>
+    <label>Transfer to account id <input id="to" type="number" min="1"></label>
+    <button id="btn-transfer">Transfer</button>
+    <button id="btn-repeat">Repeat the last money request (same key)</button>
+    <button id="btn-parallel">Same key, 10 requests at once</button>
+    <button id="btn-burst">25 deposits quickly (new keys)</button>
+
+    <h2>3. History</h2>
+    <div class="row">
+      <button id="btn-history">Newest 5</button>
+      <button id="btn-older">Older</button>
+    </div>
+
+    <h2>4. Try wrong things</h2>
+    <button id="btn-notoken">Call /accounts with no token</button>
+    <button id="btn-badtoken">Call /accounts with a bad token</button>
+    <button id="btn-badlogin">Log in with a wrong password</button>
+    <button id="btn-clear">Clear the log</button>
+  </section>
+  <section id="logbox">
+    <h2>Log (newest first)</h2>
+    <div id="log"></div>
+  </section>
+</main>
+</body>
+</html>

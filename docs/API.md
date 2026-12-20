@@ -3,7 +3,7 @@
 Portfolio project with synthetic data only. Do not use real money or real personal data. This page is written by hand from the code and from responses captured on the local production-style stack (15 Dec 2026); if the code and this page disagree, the code is right.
 
 - **Format:** JSON in and out (`Content-Type: application/json`). Timestamps are ISO-8601 in UTC. Amounts are whole **minor units** (2500 = 25.00).
-- **Base URL:** the host you were given, for example `https://api.example.com`. Behind the production-style stack only the paths listed here are reachable; every other path (including `/actuator/metrics`) returns `404 Not found` from the proxy. Request bodies over 1 MB are refused with `413` by the proxy.
+- **Base URL:** the host you were given, for example `https://api.example.com`. Behind the production-style stack only the paths listed here are reachable; the only other paths are the playground page (`/`, `/app.js`, `/style.css`); everything else (including `/actuator/metrics`) returns `404 Not found` from the proxy. Request bodies over 1 MB are refused with `413` by the proxy.
 - **Endpoints at a glance**
 
 | Method and path | Auth | Purpose |
