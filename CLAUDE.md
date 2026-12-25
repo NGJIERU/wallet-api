@@ -24,6 +24,14 @@ mvn verify                       # full suite
 mvn test -Dgroups=concurrency    # only the concurrency-tagged tests
 ```
 
+## How to run the frontend
+Needs Node 22 or newer and the API running on port 8081.
+```bash
+cd frontend
+npm ci
+npm run dev                      # http://localhost:5173
+```
+
 ## Working rules for this repo
 - Global git rules in `~/.claude/CLAUDE.md` apply: no commit, push, stage, reset, rebase or stash without explicit permission; show a plan first; one change at a time.
 - Every source folder has its own `CLAUDE.md`. Update it in the same step whenever a file or folder is created, renamed, moved or deleted.
@@ -34,9 +42,10 @@ mvn test -Dgroups=concurrency    # only the concurrency-tagged tests
 - `src/main/resources` holds `application.yml`, Flyway migrations and the Lua script.
 - `src/test/java/com/wallet` mirrors the main packages, plus `concurrency`, `kafka`, `resilience` and `spike`.
 - `docs` holds the hand-written API reference (`API.md`) and read-only SQL audit queries; `.github` holds CI and Dependabot config; `deploy` holds files mounted by `docker-compose.prod.yml`, the runbook, `playground/` (static test page served at `/`) and `load/` (k6 script).
+- `frontend` holds the React web app (Vite, TypeScript); see `frontend/CLAUDE.md`.
 
 ## Files in this folder
-- `.gitignore`: git ignore rules (target/, .idea/, *.iml, .vscode/, .DS_Store, .env, *.log).
+- `.gitignore`: git ignore rules (target/, .idea/, *.iml, .vscode/, .DS_Store, .env, *.log, frontend/node_modules/, frontend/dist/).
 - `.env.example`: template for `.env` (git ignores the real one): `DB_PASSWORD`, `JWT_SECRET`, Caddy address and bind settings, backup interval; used by `docker-compose.prod.yml`.
 - `Dockerfile`: two-stage build (Maven 3.9 on Temurin 21, then a Temurin 21 JRE running the jar as a non-root user on port 8080).
 - `README.md`: public description, quickstart, concurrency proof, outbox, rate limiting and observability write-ups with limitations and design decisions.
