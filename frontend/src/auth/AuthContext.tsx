@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ApiError, request } from '../api'
+import { ApiError, request, type RequestOptions } from '../api'
 import { loadSession, saveSession, type Session } from './session'
 
 interface TokenResponse {
@@ -16,7 +16,7 @@ interface Auth {
   register: (email: string, password: string) => Promise<void>
   logout: () => void
   /** Calls the API as the logged-in user. A 401 answer ends the session. */
-  call: <T>(method: string, path: string, body?: unknown) => Promise<T>
+  call: <T>(method: string, path: string, options?: Omit<RequestOptions, 'token'>) => Promise<T>
 }
 
 const AuthContext = createContext<Auth | null>(null)
@@ -39,23 +39,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const res = await request<TokenResponse>('POST', '/auth/login', { email, password })
+      const res = await request<TokenResponse>('POST', '/auth/login', { body: { email, password } })
       change({ token: res.accessToken, email, expiresAt: Date.now() + res.expiresInSeconds * 1000 })
     },
     [change],
   )
 
   const register = useCallback(async (email: string, password: string) => {
-    await request('POST', '/auth/register', { email, password })
+    await request('POST', '/auth/register', { body: { email, password } })
   }, [])
 
   const logout = useCallback(() => change(null), [change])
 
   const token = session?.token
   const call = useCallback(
-    async <T,>(method: string, path: string, body?: unknown) => {
+    async <T,>(method: string, path: string, options?: Omit<RequestOptions, 'token'>) => {
       try {
-        return await request<T>(method, path, body, token)
+        return await request<T>(method, path, { ...options, token })
       } catch (e) {
         // A late answer to an older login must not end the current one.
         if (e instanceof ApiError && e.status === 401 && loadSession()?.token === token) change(null, true)

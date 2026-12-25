@@ -4,6 +4,7 @@ import LoginPage from './auth/LoginPage'
 import RegisterPage from './auth/RegisterPage'
 import DashboardPage from './dashboard/DashboardPage'
 import Layout from './Layout'
+import MoveMoneyPage from './movemoney/MoveMoneyPage'
 
 function SignedInOnly() {
   const { session } = useAuth()
@@ -24,6 +25,10 @@ export default function App() {
       </Route>
       <Route element={<SignedInOnly />}>
         <Route path="/" element={<DashboardPage />} />
+        {/* The key resets the page when the user goes from one of these straight to another. */}
+        <Route path="/deposit" element={<MoveMoneyPage key="deposit" kind="deposit" />} />
+        <Route path="/withdraw" element={<MoveMoneyPage key="withdraw" kind="withdraw" />} />
+        <Route path="/transfer" element={<MoveMoneyPage key="transfer" kind="transfer" />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

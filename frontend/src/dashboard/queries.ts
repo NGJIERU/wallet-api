@@ -46,7 +46,7 @@ export function useOpenAccount() {
   const { call } = useAuth()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (currency: string) => call<Account>('POST', '/accounts', { currency }),
+    mutationFn: (currency: string) => call<Account>('POST', '/accounts', { body: { currency } }),
     // Also after an error: a 409 means the account was opened somewhere else, for example in another tab.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['accounts'] }),
   })

@@ -1,5 +1,6 @@
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { formatMoney } from '../money'
+import { primaryButton, secondaryButton } from '../styles'
 import LoadError from './LoadError'
 import OpenAccountForm from './OpenAccountForm'
 import { useAccounts } from './queries'
@@ -54,8 +55,22 @@ export default function DashboardPage() {
         </ul>
       )}
 
-      <OpenAccountForm taken={list.map((a) => a.currency)} onOpened={(account) => select(account.id)} />
+      {selected && (
+        <nav aria-label="Move money" className="mt-5 grid grid-cols-3 gap-3 sm:flex">
+          <Link to={`/transfer?account=${selected.id}`} className={primaryButton}>
+            Transfer
+          </Link>
+          <Link to={`/deposit?account=${selected.id}`} className={secondaryButton}>
+            Deposit
+          </Link>
+          <Link to={`/withdraw?account=${selected.id}`} className={secondaryButton}>
+            Withdraw
+          </Link>
+        </nav>
+      )}
+
       {selected && <RecentTransactions key={selected.id} account={selected} />}
+      <OpenAccountForm taken={list.map((a) => a.currency)} onOpened={(account) => select(account.id)} />
     </>
   )
 }

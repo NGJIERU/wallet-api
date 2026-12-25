@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Outlet } from 'react-router'
+import { Link, Outlet } from 'react-router'
 import { ApiError } from './api'
 import { useAuth } from './auth/AuthContext'
 
@@ -28,7 +28,9 @@ export default function Layout() {
     <QueryClientProvider client={queryClient}>
       <header className="bg-emerald-900 text-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4">
-          <span className="text-lg font-semibold">Wallet</span>
+          <Link to="/" className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-white">
+            Wallet
+          </Link>
           <div className="flex min-w-0 items-center gap-3">
             <span className="truncate text-sm text-emerald-100">{session?.email}</span>
             <button

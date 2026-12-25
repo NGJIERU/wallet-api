@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { errorBox, input, primaryButton } from '../styles'
 
 interface Props {
   title: string
@@ -10,9 +11,6 @@ interface Props {
   onSubmit: (email: string, password: string) => Promise<void>
   footer: ReactNode
 }
-
-const inputClass =
-  'mt-1.5 w-full rounded-lg border border-stone-400 bg-white px-3 py-2.5 text-base focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700'
 
 /** The email and password screen shared by login and register. */
 export default function AuthForm({ title, button, busyButton, notice, newPassword, onSubmit, footer }: Props) {
@@ -76,7 +74,7 @@ export default function AuthForm({ title, button, busyButton, notice, newPasswor
                 autoComplete="username"
                 maxLength={254}
                 required
-                className={inputClass}
+                className={input}
               />
             </div>
             <div>
@@ -101,7 +99,7 @@ export default function AuthForm({ title, button, busyButton, notice, newPasswor
                 autoComplete={newPassword ? 'new-password' : 'current-password'}
                 aria-describedby={newPassword ? 'password-hint' : undefined}
                 required
-                className={inputClass}
+                className={input}
               />
               {newPassword && (
                 <p id="password-hint" className="mt-1.5 text-sm text-stone-600">
@@ -111,7 +109,7 @@ export default function AuthForm({ title, button, busyButton, notice, newPasswor
             </div>
 
             {error && (
-              <p role="alert" className="rounded-lg bg-red-100 px-3 py-2.5 text-sm text-red-900">
+              <p role="alert" className={errorBox}>
                 {error}
               </p>
             )}
@@ -119,7 +117,7 @@ export default function AuthForm({ title, button, busyButton, notice, newPasswor
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-lg bg-emerald-800 px-4 py-3 font-medium text-white hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+              className={`w-full ${primaryButton}`}
             >
               {busy ? busyButton : button}
             </button>

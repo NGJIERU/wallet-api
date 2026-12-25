@@ -50,8 +50,7 @@ test('shows balances and the transactions of the selected account', async () => 
   screen.getByText('− SGD 12.00')
 
   await userEvent.click(screen.getByRole('button', { name: /JPY account/ }))
-  await screen.findByText('Deposit')
-  screen.getByText('+ JPY 2,500')
+  await screen.findByText('+ JPY 2,500')
   expect(new Headers(fetchMock.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer jwt')
 })
 

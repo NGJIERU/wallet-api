@@ -1,8 +1,7 @@
+import { formatDateTime } from '../date'
 import { formatMoney } from '../money'
 import LoadError from './LoadError'
 import { useRecentTransactions, type Account, type HistoryItem } from './queries'
-
-const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 
 function label(item: HistoryItem): string {
   if (item.type === 'DEPOSIT') return 'Deposit'
@@ -30,7 +29,7 @@ export default function RecentTransactions({ account }: { account: Account }) {
                 <div>
                   <p className="font-medium">{label(item)}</p>
                   <p className="text-sm text-stone-600">
-                    <time dateTime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
+                    <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
                   </p>
                 </div>
                 <p className={`text-right font-medium tabular-nums ${isIn ? 'text-emerald-800' : ''}`}>
