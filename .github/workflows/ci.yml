@@ -18,3 +18,26 @@ jobs:
       # Testcontainers uses the Docker daemon preinstalled on ubuntu-latest runners.
       - name: Build and test
         run: mvn -B verify
+
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"    # same major version as frontend/Dockerfile
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Test
+        run: npm test
+      - name: Type check and build
+        run: npm run build
+      # The image that docker-compose.prod.yml runs: Caddy with the web app inside.
+      - name: Build the Caddy image
+        run: docker build -t wallet-caddy .
+      - name: Check the Caddyfile
+        run: docker run --rm -v "$GITHUB_WORKSPACE/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" wallet-caddy caddy validate --config /etc/caddy/Caddyfile

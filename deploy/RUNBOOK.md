@@ -117,7 +117,8 @@ BASE=https://wallet-api.jieru.dev
 curl -sI $BASE/actuator/health | head -1                  # HTTP/2 200
 curl -sI http://wallet-api.jieru.dev/actuator/health | head -3   # a redirect (308) to https
 curl -s -o /dev/null -w '%{http_code}\n' $BASE/actuator/metrics  # 404
-curl -s -o /dev/null -w '%{http_code}\n' $BASE/                  # 404
+curl -s -o /dev/null -w '%{http_code}\n' $BASE/                  # 200, the web app
+curl -s -o /dev/null -w '%{http_code}\n' $BASE/playground/       # 200
 echo | openssl s_client -connect wallet-api.jieru.dev:443 -servername wallet-api.jieru.dev 2>/dev/null | openssl x509 -noout -issuer -subject -enddate
 for p in 5432 6379 9092 8080; do nc -z -G 4 89.167.101.109 $p && echo "port $p OPEN (bad)" || echo "port $p closed"; done
 ```
@@ -168,7 +169,8 @@ Do this after the first deploy and before big changes. Hetzner's paid server bac
 ```bash
 cd ~/wallet-api
 git pull --ff-only
-docker compose up -d --build         # rebuilds the app; the others stay up; expect a short gap while the app restarts
+docker compose up -d --build         # rebuilds the app and Caddy (web app); the others stay up; expect a short gap while they restart
+docker compose up -d --force-recreate caddy   # only needed when deploy/Caddyfile changed: a mounted file is not re-read by itself
 docker compose ps && curl -sI http://127.0.0.1/actuator/health | head -1
 ```
 To roll back, `git checkout <previous-commit>` and run `docker compose up -d --build` again. Database migrations (Flyway) only move forward, so a rollback after a new migration needs the backup restored; see "Restore" below.

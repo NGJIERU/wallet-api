@@ -90,7 +90,8 @@ services:
         condition: service_healthy
 
   caddy:
-    image: caddy:2.10-alpine
+    # caddy:2.10-alpine plus the built web app in /srv/app
+    build: ./frontend
     restart: unless-stopped
     environment:
       # ":80" = plain HTTP behind a tunnel; a hostname turns on automatic HTTPS
