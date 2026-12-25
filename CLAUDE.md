@@ -41,8 +41,8 @@ npm run dev                      # http://localhost:5173
 - `src/main/java/com/wallet` has one package per feature (account, auth, common, config, idempotency, metrics, notification, outbox, ratelimit, transaction, user, web).
 - `src/main/resources` holds `application.yml`, Flyway migrations and the Lua script.
 - `src/test/java/com/wallet` mirrors the main packages, plus `concurrency`, `kafka`, `resilience` and `spike`.
-- `docs` holds the hand-written API reference (`API.md`) and read-only SQL audit queries; `.github` holds CI and Dependabot config; `deploy` holds files mounted by `docker-compose.prod.yml`, the runbook, `playground/` (static test page served at `/`) and `load/` (k6 script).
-- `frontend` holds the React web app (Vite, TypeScript); see `frontend/CLAUDE.md`.
+- `docs` holds the hand-written API reference (`API.md`) and read-only SQL audit queries; `.github` holds CI and Dependabot config; `deploy` holds files mounted by `docker-compose.prod.yml`, the runbook, `playground/` (static test page served at `/playground/`) and `load/` (k6 script).
+- `frontend` holds the React web app (Vite, TypeScript), served at `/` by Caddy in the production stack; see `frontend/CLAUDE.md`.
 
 ## Files in this folder
 - `.gitignore`: git ignore rules (target/, .idea/, *.iml, .vscode/, .DS_Store, .env, *.log, frontend/node_modules/, frontend/dist/).
@@ -52,6 +52,6 @@ npm run dev                      # http://localhost:5173
 - `STATUS.md`: local working log (git ignores it): gates, evidence, findings, hours, problems and solutions. Parts are stale, so check dates.
 - `WP1_context.pdf`: PDF context document for work package 1 (could not be opened in this environment, contents not verified).
 - `WP2_context.pdf`: PDF context document for work package 2 (could not be opened in this environment, contents not verified).
-- `docker-compose.prod.yml`: production-style stack (project `wallet-prod`): Postgres and Kafka with volumes, Redis, the app behind Caddy, a nightly backup job, and an optional Cloudflare quick tunnel (`--profile tunnel`); only Caddy publishes ports (localhost by default); required secrets come from `.env`. Mounts `deploy/Caddyfile` and `deploy/backup.sh`.
+- `docker-compose.prod.yml`: production-style stack (project `wallet-prod`): Postgres and Kafka with volumes, Redis, the app behind Caddy, a nightly backup job, and an optional Cloudflare quick tunnel (`--profile tunnel`); only Caddy publishes ports (localhost by default); required secrets come from `.env`. Builds the Caddy image with the web app from `frontend/Dockerfile`. Mounts `deploy/Caddyfile`, `deploy/playground/` and `deploy/backup.sh`.
 - `docker-compose.yml`: dev stack with Postgres (host port 5433), Kafka (9094), Redis (internal only) and the app (host port 8081); dev-only secrets.
 - `pom.xml`: Maven build, version 0.1.0, Spring Boot 4.1.2 parent, dependencies and the Java 21 enforcer rule.

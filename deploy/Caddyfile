@@ -8,12 +8,23 @@
 	}
 }
 
+# Strict headers for static files: scripts, styles and images only from this site, no framing, no inline script.
+(static_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	request_body {
 		max_size 1MB
 	}
 
-	# Allow-list: only these paths reach the app (plus the playground files below). Everything else (including /actuator/metrics and /error) is 404 here.
+	# Allow-list: only these paths reach the app (plus the web app and playground files below).
+	# Everything else (including /actuator/metrics and /error) is 404 here.
 	@api path /auth/* /accounts /accounts/* /transfers /transfers/* /transactions/*
 	@health path /actuator/health /actuator/health/*
 
@@ -24,16 +35,38 @@
 		reverse_proxy app:8080
 	}
 
-	# The playground page (static files from deploy/playground, mounted read-only). Only these three paths.
-	# Strict headers: scripts and styles only from this site, no framing, no forms, no inline script.
-	@ui path / /app.js /style.css
-	handle @ui {
-		header {
-			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-			X-Content-Type-Options nosniff
-			Referrer-Policy no-referrer
-			X-Frame-Options DENY
+	# The web app (built from frontend/ into this image). Every page is the same index.html; React shows the right one.
+	# A new page in frontend/src/App.tsx must be added here, or it is 404 when opened directly or refreshed.
+	@pages path / /login /register /deposit /withdraw /transfer /history /history/*
+	handle @pages {
+		import static_headers
+		# Always ask for the newest index.html: it names the current asset files.
+		header Cache-Control no-cache
+		root * /srv/app
+		rewrite * /index.html
+		file_server
+	}
+	# Asset names contain a hash of their content, so browsers may keep them forever.
+	@assets {
+		path /assets/* /favicon.svg
+		file {
+			root /srv/app
 		}
+	}
+	handle @assets {
+		import static_headers
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		root * /srv/app
+		file_server
+	}
+
+	# The API playground (static files from deploy/playground, mounted read-only). Only these three files.
+	redir /playground /playground/
+	@playground path /playground/ /playground/app.js /playground/style.css
+	handle @playground {
+		import static_headers
+		uri strip_prefix /playground
 		root * /srv/playground
 		rewrite / /index.html
 		file_server

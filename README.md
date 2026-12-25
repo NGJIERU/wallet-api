@@ -25,7 +25,8 @@ curl -X POST $BASE/accounts/<your account id>/deposits -H "Authorization: Bearer
 
 - **Use made-up data.** Pick an invented email and a password you use nowhere else. The data is synthetic and may be reset without notice.
 - **Rate limits apply.** Login: a burst of 10 per client address, then 10 per minute. Money endpoints: a burst of 20 per user, then 5 per second. Over the limit you get `429` with a `Retry-After` header.
-- **The root URL is a click-through playground.** Open `https://wallet-api.jieru.dev/` in a browser to register a demo user, deposit, repeat a request with the same `Idempotency-Key`, fire 10 identical requests at once, trigger the rate limit and see every raw answer (source: `deploy/playground/`). Besides that page, only the API paths are reachable: `GET /actuator/health` shows the health status, and `/actuator/metrics` and every other path are blocked at the proxy with `404`.
+- **The root URL is a small banking web app.** Open `https://wallet-api.jieru.dev/` to register a demo user, open accounts, deposit, withdraw, transfer and read the history (source: `frontend/`, React and TypeScript).
+- **`/playground/` is a click-through API playground.** Open `https://wallet-api.jieru.dev/playground/` in a browser to register a demo user, deposit, repeat a request with the same `Idempotency-Key`, fire 10 identical requests at once, trigger the rate limit and see every raw answer (source: `deploy/playground/`). Besides these two, only the API paths are reachable: `GET /actuator/health` shows the health status, and `/actuator/metrics` and every other path are blocked at the proxy with `404`.
 - **Full reference:** [`docs/API.md`](docs/API.md) lists every endpoint with request and response examples, the error table and the idempotency rules.
 
 ## How it is put together
@@ -140,7 +141,7 @@ mvn test -Dgroups=concurrency
 - Only Caddy publishes ports, on `127.0.0.1` unless `PUBLIC_BIND` says otherwise. Postgres, Kafka, Redis and the app are reachable only on the Compose network. Kafka has no external listener.
 - Secrets come from `.env` (copy `.env.example`; git ignores `.env`). `DB_PASSWORD` and `JWT_SECRET` have no defaults, so Compose refuses to start without them.
 - Postgres and Kafka have volumes. A `backup` service writes a `pg_dump` every 24 hours (7 kept). Dumps live on the same host, so copy them off the machine; they protect against mistakes, not against losing the server.
-- Caddy allows only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*`; every other path, including `/actuator/metrics`, gets 404 from Caddy. Request bodies are capped at 1 MB.
+- Caddy allows only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` through to the app, and serves the web app at `/` and the playground at `/playground/`; every other path, including `/actuator/metrics`, gets 404 from Caddy. Request bodies are capped at 1 MB.
 - The app trusts `X-Forwarded-For` (`server.forward-headers-strategy=native`), so the login limit follows the real client instead of the proxy. Tomcat takes the client from the right end of the chain and trusts the header only from private-range or loopback proxies, so the app must not be reachable except through Caddy.
 
 ```bash
@@ -580,7 +581,7 @@ How the production-style stack was put on a public server, and why. The evidence
 
 #### 19. Why Caddy in front of the app?
 
-Caddy gives three things in a Caddyfile of about thirty lines (`deploy/Caddyfile`): a Let's Encrypt certificate that it gets and renews by itself when `SITE_ADDRESS` is a hostname, a path allow-list so only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` reach the app (plus three static playground files at `/`, `/app.js` and `/style.css`), and a 1 MB request body cap. The app could serve HTTPS itself, but it would then have no allow-list and no cheap way to keep `/actuator/metrics` off the public internet. I did not compare other proxies. The costs are one more moving part and a list that must be kept in step with the routes: a new endpoint answers 404 until it is added to the Caddyfile. Checked on the live server: allowed paths answered, `/actuator/metrics` and `/` returned 404, HTTP redirected to HTTPS. The 1 MB cap was checked on the local stack (413), not again on the live server.
+Caddy gives three things in one short Caddyfile (`deploy/Caddyfile`): a Let's Encrypt certificate that it gets and renews by itself when `SITE_ADDRESS` is a hostname, a path allow-list so only `/auth/*`, `/accounts*`, `/transfers*`, `/transactions/*` and `/actuator/health*` reach the app (plus the static files of the web app at `/` and of the playground at `/playground/`), and a 1 MB request body cap. The app could serve HTTPS itself, but it would then have no allow-list and no cheap way to keep `/actuator/metrics` off the public internet. I did not compare other proxies. The costs are one more moving part and a list that must be kept in step with the routes: a new endpoint or web app page answers 404 until it is added to the Caddyfile. Checked on the live server on 18 Dec 2026, before it served any web page: allowed paths answered, `/actuator/metrics` and `/` returned 404, HTTP redirected to HTTPS. The 1 MB cap was checked on the local stack (413), not again on the live server.
 
 #### 20. Why trust `X-Forwarded-For` through Tomcat (`native`) and not through Spring's own setting?
 
