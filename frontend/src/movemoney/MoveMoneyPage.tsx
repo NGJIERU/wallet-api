@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import LoadError from '../dashboard/LoadError'
 import { useAccounts } from '../dashboard/queries'
+import LoadError from '../LoadError'
 import ConfirmStep from './ConfirmStep'
 import MoneyForm from './MoneyForm'
 import type { Draft, Kind, Operation, Result } from './operation'

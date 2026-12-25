@@ -8,7 +8,11 @@
 - `date.ts`: API timestamps to text.
 - `styles.ts`: Tailwind classes shared by several pages.
 - `api.ts`: `request()` for all API calls; turns every failure into an `ApiError` with a readable message.
+- `Details.tsx`: label and value rows for confirm, receipt and transaction details.
+- `ErrorBoundary.tsx`: shows a message instead of a blank page when the app crashes.
+- `LoadError.tsx`: error message with a "Try again" button.
 - `index.css`: loads Tailwind and sets the page colours.
 - `auth/`: login, register and the session.
 - `dashboard/`: the page after login.
+- `history/`: full history of an account and the details of one transaction.
 - `movemoney/`: deposit, withdraw and transfer.

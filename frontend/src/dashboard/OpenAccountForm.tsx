@@ -28,11 +28,11 @@ export default function OpenAccountForm({ taken, onOpened }: Props) {
       <label htmlFor="currency" className="text-sm font-medium">
         Open a new account
       </label>
-      <div className="mt-1.5 flex max-w-md gap-3">
+      <div className="mt-1.5 flex max-w-md flex-col gap-3 sm:flex-row">
         <select
           id="currency"
           name="currency"
-          className="min-w-0 flex-1 rounded-lg border border-stone-400 bg-white px-3 py-2.5 focus:outline-2 focus:outline-emerald-700"
+          className="min-w-0 rounded-lg sm:flex-1 border border-stone-400 bg-white px-3 py-2.5 focus:outline-2 focus:outline-emerald-700"
         >
           {available.map((c) => (
             <option key={c} value={c}>

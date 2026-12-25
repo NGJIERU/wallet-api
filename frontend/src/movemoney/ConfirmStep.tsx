@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../api'
+import Details from '../Details'
 import { formatMoney } from '../money'
 import { errorBox, primaryButton, secondaryButton } from '../styles'
-import Details from './Details'
 import { isUnclear, useSendOperation, type Kind, type Operation, type Result } from './operation'
 import StepTitle from './StepTitle'
 

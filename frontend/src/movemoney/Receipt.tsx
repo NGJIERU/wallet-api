@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
 import { formatDateTime } from '../date'
+import Details from '../Details'
 import { formatMoney } from '../money'
 import { primaryButton, secondaryButton } from '../styles'
-import Details from './Details'
 import type { Kind, Operation, Result } from './operation'
 import StepTitle from './StepTitle'
 

@@ -3,6 +3,8 @@ import { useAuth } from './auth/AuthContext'
 import LoginPage from './auth/LoginPage'
 import RegisterPage from './auth/RegisterPage'
 import DashboardPage from './dashboard/DashboardPage'
+import HistoryPage from './history/HistoryPage'
+import TransactionPage from './history/TransactionPage'
 import Layout from './Layout'
 import MoveMoneyPage from './movemoney/MoveMoneyPage'
 
@@ -25,6 +27,8 @@ export default function App() {
       </Route>
       <Route element={<SignedInOnly />}>
         <Route path="/" element={<DashboardPage />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/history/:id" element={<TransactionPage />} />
         {/* The key resets the page when the user goes from one of these straight to another. */}
         <Route path="/deposit" element={<MoveMoneyPage key="deposit" kind="deposit" />} />
         <Route path="/withdraw" element={<MoveMoneyPage key="withdraw" kind="withdraw" />} />

@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router'
+import LoadError from '../LoadError'
 import { formatMoney } from '../money'
 import { primaryButton, secondaryButton } from '../styles'
-import LoadError from './LoadError'
 import OpenAccountForm from './OpenAccountForm'
 import { useAccounts } from './queries'
 import RecentTransactions from './RecentTransactions'

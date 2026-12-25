@@ -1,4 +1,4 @@
-/** Label and value rows, used on the confirm and receipt steps. */
+/** Label and value rows, used for confirm, receipt and transaction details. */
 export default function Details({ rows }: { rows: [label: string, value: string][] }) {
   return (
     <dl className="mt-6 divide-y divide-stone-200 rounded-xl border border-stone-300 bg-white">

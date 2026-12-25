@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthContext'
 
 export interface Account {
@@ -20,6 +20,16 @@ export interface HistoryItem {
   createdAt: string
 }
 
+export interface TransactionDetail {
+  id: string
+  type: HistoryItem['type']
+  currency: string
+  amount: number
+  createdAt: string
+  /** Only the user's own side; the API does not tell who the other account belongs to. */
+  entries: { accountId: number; direction: HistoryItem['direction'] }[]
+}
+
 interface HistoryPage {
   items: HistoryItem[]
   nextCursor: string | null
@@ -39,6 +49,27 @@ export function useRecentTransactions(accountId: number) {
   return useQuery({
     queryKey: ['transactions', accountId, 'recent'],
     queryFn: () => call<HistoryPage>('GET', `/accounts/${accountId}/transactions?limit=5`),
+  })
+}
+
+export function useHistory(accountId: number) {
+  const { call } = useAuth()
+  return useInfiniteQuery({
+    queryKey: ['transactions', accountId, 'all'],
+    queryFn: ({ pageParam }) => {
+      const cursor = pageParam === null ? '' : `&cursor=${encodeURIComponent(pageParam)}`
+      return call<HistoryPage>('GET', `/accounts/${accountId}/transactions?limit=20${cursor}`)
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
+  })
+}
+
+export function useTransaction(id: string) {
+  const { call } = useAuth()
+  return useQuery({
+    queryKey: ['transactions', 'one', id],
+    queryFn: () => call<TransactionDetail>('GET', `/transactions/${encodeURIComponent(id)}`),
   })
 }
 

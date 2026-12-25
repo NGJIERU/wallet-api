@@ -7,7 +7,11 @@ import { useAuth } from './auth/AuthContext'
 function newQueryClient() {
   return new QueryClient({
     defaultOptions: {
+      // 'always': try even when the browser says it is offline, so the user sees an error at once. The default
+      // waits silently, and would send a transfer by itself when the connection comes back.
+      mutations: { networkMode: 'always' },
       queries: {
+        networkMode: 'always',
         staleTime: 10_000,
         // Retry only when the network or the server failed; a 4xx answer will not change by itself.
         retry: (count, error) => count < 2 && error instanceof ApiError && (error.status === 0 || error.status >= 500),
