@@ -1,6 +1,6 @@
 # frontend
 
-Web app for the wallet API: React, TypeScript, Vite, React Router and Tailwind CSS. Needs Node 22 or newer. Not deployed yet: Caddy still serves only `deploy/playground`.
+Web app for the wallet API: React, TypeScript, Vite, React Router, TanStack Query and Tailwind CSS. Needs Node 22 or newer. Not deployed yet: Caddy still serves only `deploy/playground`.
 
 ```bash
 npm ci             # once, and after package-lock.json changes

@@ -30,7 +30,8 @@ async function submit(button: string, password = 'password123') {
 }
 
 beforeEach(() => {
-  fetchMock.mockReset()
+  // Calls without a queued answer, such as GET /accounts on the dashboard, get an empty list.
+  fetchMock.mockReset().mockImplementation(async () => new Response('[]'))
   vi.stubGlobal('fetch', fetchMock)
   sessionStorage.clear()
 })
@@ -78,7 +79,7 @@ test('register creates the user and logs in', async () => {
   open('/register')
   await submit('Register')
   await screen.findByText(/alice@example.com/)
-  expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/auth/register', '/auth/login'])
+  expect(fetchMock.mock.calls.map((c) => c[0]).slice(0, 2)).toEqual(['/auth/register', '/auth/login'])
 })
 
 test('a failed login after register sends the user to the login page', async () => {
@@ -103,7 +104,7 @@ test('the session ends when the token expires', () => {
     JSON.stringify({ token: 'jwt', email: 'alice@example.com', expiresAt: Date.now() + 5000 }),
   )
   open('/')
-  expect(screen.getByRole('heading', { name: 'Welcome' })).toBeTruthy()
+  expect(screen.getByText('alice@example.com')).toBeTruthy()
   act(() => vi.advanceTimersByTime(5000))
   expect(screen.getByRole('status').textContent).toContain('Your session ended')
 })

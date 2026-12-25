@@ -2,10 +2,13 @@ import { Navigate, Outlet, Route, Routes } from 'react-router'
 import { useAuth } from './auth/AuthContext'
 import LoginPage from './auth/LoginPage'
 import RegisterPage from './auth/RegisterPage'
-import HomePage from './HomePage'
+import DashboardPage from './dashboard/DashboardPage'
+import Layout from './Layout'
 
 function SignedInOnly() {
-  return useAuth().session ? <Outlet /> : <Navigate to="/login" replace />
+  const { session } = useAuth()
+  // The key gives every login a fresh Layout, and with it an empty data cache.
+  return session ? <Layout key={session.token} /> : <Navigate to="/login" replace />
 }
 
 function SignedOutOnly() {
@@ -20,7 +23,7 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
       </Route>
       <Route element={<SignedInOnly />}>
-        <Route path="/" element={<HomePage />} />
+        <Route path="/" element={<DashboardPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

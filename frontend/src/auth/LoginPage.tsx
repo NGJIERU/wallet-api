@@ -9,7 +9,7 @@ export default function LoginPage() {
 
   let notice: string | undefined
   if (justRegistered) notice = 'Your user is created. Please log in.'
-  else if (expired) notice = 'Your session ended after 15 minutes. Please log in again.'
+  else if (expired) notice = 'Your session ended. Please log in again.'
 
   return (
     <AuthForm
