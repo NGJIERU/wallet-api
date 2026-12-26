@@ -75,3 +75,20 @@
 		respond "Not found" 404
 	}
 }
+
+# Optional second site: a static portfolio website from its own repo (github.com/NGJIERU/jieru.dev), mounted read-only.
+# PORTFOLIO_ADDRESS is a hostname on a server. The default answers only on this machine.
+{$PORTFOLIO_ADDRESS:http://portfolio.localhost} {
+	# Same rules as static_headers, plus the site's own font file.
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		# Files keep the same names between versions, so browsers must check for a newer one.
+		Cache-Control no-cache
+	}
+	encode
+	root * /srv/portfolio
+	file_server
+}
