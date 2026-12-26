@@ -125,12 +125,14 @@ The same key with a different body returns 422.
 Run the tests (needs a running Docker daemon, because Testcontainers starts a real Postgres):
 
 ```bash
+cd backend
 mvn verify
 ```
 
 Run only the concurrency tests (tagged `concurrency`, see the next section):
 
 ```bash
+cd backend
 mvn test -Dgroups=concurrency
 ```
 

@@ -64,7 +64,7 @@ services:
       retries: 10
 
   app:
-    build: .
+    build: ./backend
     restart: unless-stopped
     mem_limit: 768m
     environment:
