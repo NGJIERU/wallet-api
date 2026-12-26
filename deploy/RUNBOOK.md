@@ -186,6 +186,25 @@ docker compose start caddy                               # open it again
 ```
 Restore (dev or disaster): copy a dump into the postgres container, create a scratch database and `pg_restore -d <scratch> <dump>`, check row counts, then decide; this was done and checked on the local stack on 8 Dec 2026. Restoring over the live database is a deliberate manual step, not a script.
 
+## 14. Serve the portfolio website too (optional)
+The website lives in its own repo and has no build step. Caddy serves its `site/` folder at `jieru.dev`, next to the wallet.
+
+1. DNS: an `A` record for `jieru.dev` pointing to `89.167.101.109`, **DNS only** (grey cloud), no `AAAA` record. Wait until `dig +short jieru.dev` prints that address, because Caddy asks for a certificate as soon as it starts.
+2. Get the site and switch it on  [server]
+```bash
+git clone https://github.com/NGJIERU/jieru.dev.git ~/jieru.dev
+cd ~/wallet-api && git pull --ff-only
+printf 'PORTFOLIO_ADDRESS=jieru.dev\nPORTFOLIO_DIR=../jieru.dev/site\n' >> .env     # run once
+docker compose up -d --build
+docker compose up -d --force-recreate caddy
+```
+3. Check both sites  [mac]
+```bash
+curl -sI https://jieru.dev | head -1                                  # HTTP/2 200
+curl -sI https://wallet-api.jieru.dev/actuator/health | head -1       # HTTP/2 200
+```
+To update the website later, run `cd ~/jieru.dev && git pull --ff-only`; no restart is needed. To switch it off, remove the two lines from `.env` and run `docker compose up -d`.
+
 ## Known limits of this setup
 - One server, one copy of the data. The dumps are the only second copy, and only once you copy them off (step 11).
 - Plain-HTTP traffic between Caddy and the app stays inside the Docker network; only Caddy is published.

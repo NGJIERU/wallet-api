@@ -96,12 +96,16 @@ services:
     environment:
       # ":80" = plain HTTP behind a tunnel; a hostname turns on automatic HTTPS
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      # optional second site, see deploy/Caddyfile
+      PORTFOLIO_ADDRESS: ${PORTFOLIO_ADDRESS:-http://portfolio.localhost}
     ports:
       - "${PUBLIC_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
       - "${PUBLIC_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/playground:/srv/playground:ro
+      # a folder path when PORTFOLIO_DIR is set, otherwise the empty volume "portfolio"
+      - ${PORTFOLIO_DIR:-portfolio}:/srv/portfolio:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
@@ -142,4 +146,5 @@ volumes:
   kafka-data:
   caddy-data:
   caddy-config:
+  portfolio:
   backups:
