@@ -92,3 +92,21 @@
 	root * /srv/portfolio
 	file_server
 }
+
+# Optional third site: the AI LMS backend (github.com/NGJIERU/fyp-ai-lms), which runs as its own Compose project.
+# Caddy reaches it over the shared "lms-edge" network. The default address answers only on this machine.
+{$LMS_ADDRESS:http://lms.localhost} {
+	# The LMS accepts files up to 50 MB.
+	request_body {
+		max_size 55MB
+	}
+
+	# Allow-list: the API and uploaded lecturer files. Everything else is 404 here.
+	@lms path /api/* /lecturer/materials/*
+	handle @lms {
+		reverse_proxy lms-api:8000
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

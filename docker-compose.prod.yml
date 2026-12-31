@@ -98,6 +98,8 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
       # optional second site, see deploy/Caddyfile
       PORTFOLIO_ADDRESS: ${PORTFOLIO_ADDRESS:-http://portfolio.localhost}
+      # optional third site (AI LMS backend), see deploy/Caddyfile
+      LMS_ADDRESS: ${LMS_ADDRESS:-http://lms.localhost}
     ports:
       - "${PUBLIC_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
       - "${PUBLIC_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
@@ -108,6 +110,9 @@ services:
       - ${PORTFOLIO_DIR:-portfolio}:/srv/portfolio:ro
       - caddy-data:/data
       - caddy-config:/config
+    networks:
+      - default
+      - lms-edge
     depends_on:
       - app
 
@@ -140,6 +145,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+networks:
+  # Shared with the AI LMS stack, which creates it. Only Caddy joins, so the LMS cannot reach the wallet's services.
+  # On a machine without the LMS, create it once: docker network create lms-edge
+  lms-edge:
+    external: true
 
 volumes:
   pgdata:

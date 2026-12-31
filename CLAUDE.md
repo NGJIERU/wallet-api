@@ -48,10 +48,10 @@ npm run dev                      # http://localhost:5173
 
 ## Files in this folder
 - `.gitignore`: git ignore rules (backend/target/, .idea/, *.iml, .vscode/, .DS_Store, .env, *.log, frontend/node_modules/, frontend/dist/).
-- `.env.example`: template for `.env` (git ignores the real one): `DB_PASSWORD`, `JWT_SECRET`, Caddy address and bind settings, optional portfolio website address and folder, backup interval; used by `docker-compose.prod.yml`.
+- `.env.example`: template for `.env` (git ignores the real one): `DB_PASSWORD`, `JWT_SECRET`, Caddy address and bind settings, optional portfolio website address and folder, optional AI LMS address, backup interval; used by `docker-compose.prod.yml`.
 - `README.md`: public description, quickstart, concurrency proof, outbox, rate limiting and observability write-ups with limitations and design decisions.
 - `STATUS.md`: local working log (git ignores it): gates, evidence, findings, hours, problems and solutions. Parts are stale, so check dates.
 - `WP1_context.pdf`: PDF context document for work package 1 (could not be opened in this environment, contents not verified).
 - `WP2_context.pdf`: PDF context document for work package 2 (could not be opened in this environment, contents not verified).
-- `docker-compose.prod.yml`: production-style stack (project `wallet-prod`): Postgres and Kafka with volumes, Redis, the app behind Caddy, a nightly backup job, and an optional Cloudflare quick tunnel (`--profile tunnel`); only Caddy publishes ports (localhost by default); required secrets come from `.env`. Builds the Caddy image with the web app from `frontend/Dockerfile`. Mounts `deploy/Caddyfile`, `deploy/playground/`, `deploy/backup.sh` and, when `PORTFOLIO_DIR` is set, the portfolio website folder.
+- `docker-compose.prod.yml`: production-style stack (project `wallet-prod`): Postgres and Kafka with volumes, Redis, the app behind Caddy, a nightly backup job, and an optional Cloudflare quick tunnel (`--profile tunnel`); only Caddy publishes ports (localhost by default); required secrets come from `.env`. Builds the Caddy image with the web app from `frontend/Dockerfile`. Mounts `deploy/Caddyfile`, `deploy/playground/`, `deploy/backup.sh` and, when `PORTFOLIO_DIR` is set, the portfolio website folder. Caddy also joins the external network `lms-edge` to reach the AI LMS backend, so that network must exist.
 - `docker-compose.yml`: dev stack with Postgres (host port 5433), Kafka (9094), Redis (internal only) and the app (host port 8081); dev-only secrets.
