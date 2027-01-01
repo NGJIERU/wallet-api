@@ -205,6 +205,31 @@ curl -sI https://wallet-api.jieru.dev/actuator/health | head -1       # HTTP/2 2
 ```
 To update the website later, run `cd ~/jieru.dev && git pull --ff-only`; no restart is needed. To switch it off, remove the two lines from `.env` and run `docker compose up -d`.
 
+## 15. Serve the AI LMS backend too (optional)
+The LMS lives in its own repo (`github.com/NGJIERU/fyp-ai-lms`) and runs as its own Compose project, `lms-prod`. Caddy reaches it over the shared network `lms-edge`; the LMS cannot reach the wallet's database, Kafka or Redis.
+
+`docker-compose.prod.yml` always expects `lms-edge`. On a machine without the LMS, create it once with `docker network create lms-edge`, or Caddy will not start.
+
+1. DNS: an `A` record for `lms-api.jieru.dev` pointing to `89.167.101.109`, **DNS only** (grey cloud), no `AAAA` record.
+2. Start the LMS, which creates the network  [server]
+```bash
+git clone https://github.com/NGJIERU/fyp-ai-lms.git ~/fyp-ai-lms
+cd ~/fyp-ai-lms/backend     # create .env here first: DATABASE_URL, SECRET_KEY, HUGGINGFACE_API_TOKEN
+docker compose -f docker-compose.prod.yml up -d --build
+```
+3. Switch on the address  [server]
+```bash
+cd ~/wallet-api
+echo 'LMS_ADDRESS=lms-api.jieru.dev' >> .env     # run once
+docker compose up -d --no-deps --force-recreate caddy
+```
+4. Check both sites  [mac]
+```bash
+curl -s https://lms-api.jieru.dev/api/v1/health                       # {"status":"healthy"}
+curl -sI https://wallet-api.jieru.dev/actuator/health | head -1       # HTTP/2 200
+```
+To switch it off, remove `LMS_ADDRESS` from `.env` and recreate Caddy as in step 3.
+
 ## Known limits of this setup
 - One server, one copy of the data. The dumps are the only second copy, and only once you copy them off (step 11).
 - Plain-HTTP traffic between Caddy and the app stays inside the Docker network; only Caddy is published.
